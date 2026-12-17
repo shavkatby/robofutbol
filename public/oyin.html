@@ -17,14 +17,17 @@
   #form input::placeholder{font-size:19px}
   #form button{background:#f59f00;color:#111;width:100%}
   #err{color:#ff8787;font-size:14px;min-height:18px}
-  #game{position:fixed;inset:0;display:none}
+  #game{position:fixed;left:50%;top:50%;display:none}
   iframe{position:absolute;border:0;display:block}
   #field{left:0;top:0;width:100%;height:100%}
   #pult{left:0;width:100%;background:transparent}
   #bar{position:absolute;z-index:5;display:flex;gap:5px;align-items:center}
   #bar button,#bar select,#bar span{background:#000b;color:#fff;border:1px solid #ffffff26;border-radius:10px;padding:6px 8px;font-size:12px;height:32px}
   #bar span{display:flex;align-items:center;font-weight:700;color:#69db7c}
-  #bar .on{background:#2f9e44}
+  #bar .on,#quick .on{background:#2f9e44}
+  #quick{position:absolute;z-index:6;top:5px;right:5px;display:flex;gap:5px}
+  #quick button{width:40px;height:38px;padding:0;background:#000b;color:#fff;border:1px solid #ffffff33;border-radius:12px;font-size:18px}
+  #toast{position:absolute;z-index:7;left:50%;top:48px;transform:translateX(-50%);width:max-content;max-width:88%;background:#e8590c;border-radius:12px;padding:9px 13px;font-size:13px;text-align:center;display:none;pointer-events:none}
   #qr{position:fixed;inset:0;z-index:10;background:#05080ef2;display:none;flex-direction:column;justify-content:center;align-items:center;gap:14px;padding:16px;text-align:center}
   #qr canvas{width:min(72vw,56vh,330px);height:auto;image-rendering:pixelated;border-radius:14px}
   #qr b{font-size:34px;letter-spacing:6px;color:#69db7c}
@@ -46,6 +49,12 @@
 <div id="game">
   <iframe id="field" allow="autoplay"></iframe>
   <iframe id="pult" allow="microphone; autoplay" allowtransparency="true"></iframe>
+  <div id="quick">
+    <button id="menuBtn" aria-label="Menyu">☰</button>
+    <button id="rotate" aria-label="Ekranni burish">⟳</button>
+    <button id="micQ" aria-label="Mikrofon">🎤</button>
+  </div>
+  <div id="toast"></div>
   <div id="bar">
     <button id="exit">✕</button>
     <span id="code"></span>
@@ -53,7 +62,8 @@
     <select id="mode">
       <option value="2v2">2 ga 2</option><option value="1v1">1 ga 1</option><option value="free">Erkin</option>
     </select>
-    <button id="voice">🎤</button>
+    <button id="voice">🔊 Ovozli suhbat</button>
+    <button id="camBtn"></button>
     <button id="music">🎵</button>
   </div>
 </div>
@@ -69,24 +79,72 @@
 <script>
 const $ = id => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
-let code = Q.get('r') || '', hosting = false, slot = -1, started = false;
+let code = Q.get('r') || '', hosting = false, slot = -1, started = false, menuOpen = false, rot = 0;
+try { rot = +localStorage.getItem('oyinRot') || 0; } catch (e) {}
+// telefonda avto-burilish o'chiq bo'lsa ham yotiq o'ynash uchun butun o'yin buriladi
+const size = () => rot ? [innerHeight, innerWidth] : [innerWidth, innerHeight];
+function gameWide() { const [W, H] = size(); return W > H; }
 const link = () => location.origin + '/oyin?r=' + code;
 function savedCode() {
   try { return (JSON.parse(sessionStorage.getItem('robofutbolTelXona')) || {}).code || ''; } catch (e) { return ''; }
 }
 function layout() {
-  const wide = innerWidth > innerHeight, p = $('pult'), f = $('field'), b = $('bar');
+  const [W, H] = size(), wide = W > H, p = $('pult'), f = $('field'), b = $('bar'), G = $('game');
+  G.style.width = W + 'px'; G.style.height = H + 'px'; G.style.transform = 'translate(-50%,-50%) rotate(' + rot + 'deg)';
+  $('menuBtn').style.display = $('micQ').style.display = slot < 0 ? 'none' : '';
   if (slot < 0) { p.style.top = '0'; p.style.height = '100%'; f.style.height = '100%'; }
   else if (wide) { p.style.top = '0'; p.style.height = '100%'; f.style.height = '100%'; }
   else {
-    const h = Math.round(Math.min(innerHeight*.42, innerWidth*.82));
-    f.style.height = h + 'px'; p.style.top = h + 'px'; p.style.height = (innerHeight - h) + 'px';
+    const h = Math.round(Math.min(H*.42, W*.82));
+    f.style.height = h + 'px'; p.style.top = h + 'px'; p.style.height = (H - h) + 'px';
   }
-  b.style.cssText = wide && slot >= 0 ? 'right:6px;top:6px;flex-direction:column;align-items:stretch'
-    : 'left:0;right:0;justify-content:center;' + (slot >= 0 ? 'top:' + (parseInt(f.style.height) - 36) + 'px' : 'bottom:8px');
+  b.style.cssText = (slot >= 0 && !menuOpen ? 'display:none;' : '') + (wide && slot >= 0 ? 'right:5px;top:48px;flex-direction:column;align-items:stretch'
+    : 'left:0;right:0;justify-content:center;flex-wrap:wrap;' + (slot >= 0 ? 'top:' + (parseInt(f.style.height) - 36) + 'px' : 'bottom:8px'));
+  syncPult();
+}
+function syncPult() {
+  const d = $('pult').contentDocument;
+  if (d && d.documentElement) d.documentElement.classList.toggle('nomenu', !menuOpen);
+  try { $('pult').contentWindow.dispatchEvent(new Event('resize')); } catch (e) {}
 }
 addEventListener('resize', layout);
-// musiqa: robot tanlanganda boshlanadi, 3 s dan keyin sekin pasayadi
+let toastT = 0;
+function toast(text) {
+  $('toast').textContent = text; $('toast').style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(() => $('toast').style.display = 'none', 4500);
+}
+$('menuBtn').onclick = () => { menuOpen = !menuOpen; $('menuBtn').classList.toggle('on', menuOpen); layout(); };
+$('rotate').onclick = () => {
+  rot = rot === 0 ? 90 : rot === 90 ? -90 : 0;
+  try { localStorage.setItem('oyinRot', rot); } catch (e) {}
+  layout();
+};
+$('micQ').onclick = async () => {
+  const pw = $('pult').contentWindow;
+  if (!pw.eval('voiceReady()')) {
+    if (!hosting) return toast("Ovozli suhbat yopiq. O'yinni ochgan odam (yoki o'qituvchi) uni yoqishi kerak");
+    setVoice(true);
+    for (let i = 0; i < 15 && !pw.eval('voiceReady()'); i++) await new Promise(r => setTimeout(r, 200));
+  }
+  if (pw.eval('!!mic')) { pw.eval('micOff()'); return toast("Mikrofon o'chdi"); }
+  await pw.eval('micOn()');
+  if (pw.eval('!!mic')) toast(pw.eval('peers.size') ? 'Mikrofon yoqildi, gapir' : "Mikrofon yoqildi. Hozircha boshqa o'yinchi yo'q");
+  else toast(pw.eval("$('vmsg').textContent") || "Mikrofon yoqilmadi");
+};
+setInterval(() => {
+  try {
+    const pw = $('pult').contentWindow;
+    $('micQ').classList.toggle('on', pw.eval('!!mic'));
+    // eshitish uchun telefon bitta bosishni kutayotgan bo'lsa
+    pw.eval('for (const p of peers.values()) if (p.au.paused && p.au.srcObject) p.au.play().catch(() => {})');
+  } catch (e) {}
+}, 500);
+function setVoice(on) {
+  const fw = $('field').contentWindow;
+  if (fw.eval('voiceOn') !== on) fw.document.getElementById('voiceBtn').click();
+  $('voice').classList.toggle('on', on);
+}
+// musiqa: robot tanlanganda boshlanadi va aylanib chalaveradi
 const au = new Audio(); let musOn = true, musTimer = 0, musReady = null;
 try { musOn = localStorage.getItem('robofutbolMusiqaYoq') !== '0'; } catch (e) {}
 function loadMusic() {
@@ -109,9 +167,21 @@ $('music').onclick = () => {
   try { localStorage.setItem('robofutbolMusiqaYoq', musOn ? '1' : '0'); } catch (e) {}
   if (musOn) musPlay(); else musStop();
 };
+let camTop = false;
+try { camTop = localStorage.getItem('oyinKamera') === '1'; } catch (e) {}
+function setCamera() {
+  $('camBtn').textContent = camTop ? '📷 Yondan' : '📷 Ustidan';
+  try { $('field').contentWindow.eval('camTop = ' + camTop); } catch (e) {}
+}
+$('camBtn').onclick = () => {
+  camTop = !camTop; setCamera();
+  try { localStorage.setItem('oyinKamera', camTop ? '1' : '0'); } catch (e) {}
+};
+setCamera();
+$('field').addEventListener('load', setCamera);
 function openPult() {
   loadMusic();
-  if (!$('pult').src) $('pult').src = '/pult?e=1&r=' + code;
+  if (!$('pult').src) { $('pult').onload = syncPult; $('pult').src = '/pult?e=1&r=' + code; }
 }
 function enter(asHost) {
   hosting = asHost;
@@ -124,7 +194,7 @@ function enter(asHost) {
       setTimeout(() => {
         code = $('field').contentWindow.eval('room.code');
         history.replaceState(null, '', '?r=' + code);
-        $('code').textContent = code; openPult();
+        $('code').textContent = code; setVoice(true); openPult();
       }, 1200);
     }
   };
@@ -173,11 +243,7 @@ $('share').onclick = async () => {
   } catch (e) {}
 };
 $('mode').onchange = e => { musPlay(); $('field').contentWindow.eval('start')(e.target.value); e.target.blur(); };
-$('voice').onclick = () => {
-  const fw = $('field').contentWindow;
-  fw.document.getElementById('voiceBtn').click();
-  $('voice').classList.toggle('on', fw.eval('voiceOn'));
-};
+$('voice').onclick = () => setVoice(!$('field').contentWindow.eval('voiceOn'));
 if (/^\d{4}$/.test(code)) enter(code === savedCode());
 </script>
 </body>

@@ -63,7 +63,7 @@
   .emb #menu{gap:5px}
   .emb #menu button{padding:7px 10px}
   .emb #menu #gears button{width:38px;height:34px;padding:0;font-size:17px}
-  .emb #menu #micBtn{min-width:0}
+  .emb #micBtn,.emb #vmsg,.emb.nomenu #menu{display:none}
   .emb .eport #drive{left:3%;right:auto;bottom:4%;top:auto;transform:none}
   .emb .eport #turn{right:3%;left:auto;bottom:4%;top:auto;transform:none}
   .emb .eport #menu{top:6px;bottom:auto}
@@ -142,7 +142,7 @@ function connect() {
 const out = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
 /* ---------- ovozli suhbat (WebRTC, telefondan telefonga) ---------- */
-let myId = 0, mic = null, micBusy = false, toAll = false, meter = null;
+let myId = 0, mic = null, micBusy = false, toAll = new URLSearchParams(location.search).has('e'), meter = null;
 const peers = new Map();   // id -> {pc, c, tx, au, slot, born, q}
 const ICE = {iceServers: [{urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}]};
 const voiceReady = () => slot >= 0 && state && state.voice && ws && ws.readyState === 1;
@@ -247,6 +247,7 @@ function voiceTick() {
 setInterval(voiceTick, 500);
 // pointerup: bir barmoq robotni haydab turganda ham tugma ishlaydi
 $('micBtn').addEventListener('pointerup', () => { mic ? micOff() : micOn(); });
+if (toAll) $('scopeBtn').textContent = '📢 Hammaga';
 $('scopeBtn').addEventListener('pointerup', () => {
   toAll = !toAll;
   $('scopeBtn').textContent = toAll ? '📢 Hammaga' : '👥 Faqat sherigimga';
@@ -296,7 +297,7 @@ function layout() {
   const p = $('pad');
   p.style.setProperty('--W', W + 'px'); p.style.setProperty('--H', H + 'px'); p.style.setProperty('--rot', ang + 'deg');
   if (EMB) {
-    const wide = parent.innerWidth > parent.innerHeight;
+    const wide = parent.gameWide();
     p.style.setProperty('--Z', (wide ? Math.min(H*.52, W*.25) : Math.min(W*.45, H - 175)) + 'px');
     p.classList.toggle('land', wide); p.classList.toggle('eport', !wide);
     return;
