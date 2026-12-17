@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Robofutbol</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#070c14;color:#fff;font-family:system-ui,Segoe UI,sans-serif}
+  canvas{display:block;width:100%;height:100%}
+  #board{position:fixed;top:10px;left:50%;transform:translateX(-50%);text-align:center;background:#000a;border-radius:16px;padding:8px 26px;min-width:300px}
+  #score{font-size:44px;font-weight:800;letter-spacing:3px;line-height:1.05}
+  #time{font-size:18px;opacity:.85}
+  #menu{position:fixed;left:12px;top:12px;width:250px;background:#000b;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:7px}
+  #menu{max-height:calc(100% - 24px);overflow-y:auto}
+  #menu button,#menu select{flex-shrink:0}
+  #menu.hide{display:none}
+  #menu b{font-size:12px;opacity:.65;margin-top:5px}
+  button,select{background:#1c2a3f;color:#fff;border:1px solid #ffffff1f;border-radius:10px;padding:9px;font-size:14px;cursor:pointer;text-align:left}
+  button:hover{background:#27405f}
+  button.on{background:#1d63ed}
+  #toggle{position:fixed;right:12px;top:12px}
+  #join{position:fixed;right:12px;bottom:12px;background:#000b;border-radius:16px;padding:12px 16px;font-size:13px;max-width:330px}
+  #join .url{font-size:19px;font-weight:700;color:#ffd43b;margin:5px 0;user-select:text}
+  #slots div{margin-top:3px}
+  #msg{position:fixed;left:0;right:0;top:27%;text-align:center;font-size:min(10vw,110px);font-weight:900;pointer-events:none;text-shadow:0 6px 30px #000}
+  #warn{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#e8590c;border-radius:12px;padding:9px 18px;display:none;font-weight:600}
+  #keys{font-size:12px;opacity:.6;line-height:1.5}
+  #qr{position:fixed;inset:0;z-index:10;background:#05080ef2;display:none;flex-direction:column;align-items:center;justify-content:safe center;gap:16px;padding:16px;overflow:auto}
+  #qr h2{margin:0;font-size:20px;text-align:center}
+  #qrCards{display:flex;flex-wrap:wrap;gap:16px;justify-content:center}
+  .qrCard{background:#fff;color:#111;border-radius:18px;padding:12px;text-align:center;border:7px solid;width:min(270px,42vw)}
+  .qrCard canvas{width:100%;height:auto;image-rendering:pixelated}
+  .qrCard b{display:block;font-size:22px}
+  .qrCard small{font-size:13px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="board"><div id="score">0 : 0</div><div id="time"></div></div>
+<div id="msg"></div>
+<div id="warn"></div>
+<div id="menu">
+  <b>O'YIN</b>
+  <button data-mode="1v1">⚽ 1 ga 1</button>
+  <button data-mode="2v2">⚽ 2 ga 2</button>
+  <b>TRENIROVKA</b>
+  <button data-mode="free">🎮 Erkin haydash</button>
+  <button data-mode="shoot">🎯 Gol urish (60 soniya)</button>
+  <button data-mode="slalom">🔶 Slalom (vaqtga)</button>
+  <button data-mode="keeper">🧤 Darvozabon (60 soniya)</button>
+  <b>VAZIYATLAR</b>
+  <button data-mode="spin">🌀 Aylanib tepish</button>
+  <button data-mode="block">🛡 To'pni to'xtatib qol</button>
+  <button data-mode="penalty">🥅 Penalti</button>
+  <button data-mode="dribble">🏃 Himoyachini aldab o't</button>
+  <button data-mode="target">📍 To'pni nuqtaga olib bor</button>
+  <button data-mode="garage">🅿️ Garajga qo'y</button>
+  <b>BO'SH O'RINLARGA BOT</b>
+  <select id="bots">
+    <option value="0">Botsiz</option><option value="0.45">Oson bot</option>
+    <option value="0.7" selected>O'rtacha bot</option><option value="1">Qiyin bot</option>
+  </select>
+  <b>MAYDON</b>
+  <select id="size">
+    <option value="1.5,1.0">150 × 100 sm</option>
+    <option value="1.83,1.22" selected>183 × 122 sm</option>
+    <option value="2.4,1.5">240 × 150 sm</option>
+  </select>
+  <button id="cam">📷 Kamera: 3D</button>
+  <button id="pause">⏯ Pauza</button>
+  <button id="ball">⚪ To'pni markazga</button>
+  <button id="snd">🔊 Ovoz: bor</button>
+  <div id="keys">Klaviatura (Ko'k 1): W S oldinga/orqaga, A D burilish.<br>Qizil 1: strelkalar.</div>
+</div>
+<button id="toggle">☰ Menyu (M)</button>
+<div id="join">
+  📱 Telefonda QR ni skanerlang yoki shu manzilni oching:
+  <div class="url" id="url">…</div>
+  Xona kodi: <b id="code" style="font-size:30px;letter-spacing:6px;color:#69db7c">····</b>
+  <div id="slots"></div>
+  <button id="qrBtn" style="margin-top:10px;width:100%;text-align:center;background:#f59f00;color:#111;font-weight:700">▦ QR kodlarni ko'rsatish</button>
+</div>
+<div id="qr">
+  <h2>Har o'yinchi o'z kodini telefon kamerasi bilan skanerlasin</h2>
+  <div id="qrCards"></div>
+
+  <button id="qrClose">✕ Yopish</button>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const NAMES = ["Ko'k 1", "Qizil 1", "Ko'k 2", "Qizil 2"];
+let FL = 1.83, FW = 1.22, GW = 0.42, GD = 0.12, WALL = 0.07;
+const BR = 0.02134;                 // golf to'pi: diametri 42.67 mm
+const BM = 0.0459, RM = 0.9;        // to'p 45.9 g, robot 900 g
+const HL = 0.112, HW = 0.0905;      // bizning korpus: 224 x 181 mm, old-orqa pona yoysimon
+const PW = 0.087, PD = 0.015, PM = HL - PD;   // pona: yarim eni, yoy chuqurligi, yoy o'rtasi
+const VMAX = 1.3, WMAX = 7;
+let mode = '2v2', robots = [], ball, cones = [], phase, clock, half, score, paused = false;
+let phaseT = 0, stuckT = 0, stuckP = [0,0], defT = [0,0], goalId = 0, parts = [], shake = 0;
+let tr = {}, camTop = false, sound = true;
+const owner = [null, null, null, null];      // o'rin -> telefon id
+const input = [0,1,2,3].map(() => ({y:0,r:0}));
+const keys = {};
+
+/* ---------- ovoz ---------- */
+let ac = null;
+function beep(f, d, type = 'triangle', vol = .08) {
+  if (!sound) return;
+  try {
+    ac = ac || new AudioContext();
+    if (ac.state !== 'running') { ac.resume(); return; }
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(vol, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d);
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+  } catch (e) {}
+}
+
+/* ---------- o'yin holati ---------- */
+function makeRobot(slot, x, y, a) {
+  return {slot, team: slot % 2, x, y, a, vx:0, vy:0, w:0, spin:[0,0,0,0], home:[x,y,a], botStuck:0};
+}
+function kickoff() {
+  const d = FL / 2, two = mode === '2v2';
+  const pos = {0:[-d*.38, two ? -FW*.14 : 0, 0], 1:[d*.38, two ? FW*.14 : 0, Math.PI], 2:[-d*.75, FW*.14, 0], 3:[d*.75, -FW*.14, Math.PI]};
+  const slots = two ? [0,1,2,3] : mode === '1v1' ? [0,1] : [0];
+  robots = slots.map(s => makeRobot(s, ...pos[s]));
+  resetBall();
+}
+function resetBall(x = 0, y = 0) {
+  ball = {x, y, vx:0, vy:0, R:[1,0,0, 0,1,0, 0,0,1]};
+  stuckT = 0; stuckP = [x, y];
+}
+function start(m) {
+  mode = m; score = [0,0]; half = 1; paused = false; cones = []; parts = []; tr = {}; defT = [0,0];
+  owner.forEach((id, s) => { if (id !== null && !slotsFor().includes(s)) { owner[s] = null; net({t:'you', slot:-1}, id); } });
+  kickoff();
+  if (m === '1v1' || m === '2v2') { phase = 'count'; phaseT = 3; clock = 120; }
+  else if (DRILLS[m]) {
+    phase = 'play'; clock = DRILLS[m].time; tr = {ok:0, fail:0, text:''}; DRILLS[m].reset();
+  } else {
+    phase = 'play'; clock = 60;
+    if (m === 'shoot') { tr = {goals:0}; placeShot(); }
+    if (m === 'slalom') {
+      cones = [0,1,2,3,4].map(i => ({x: -FL*.28 + i*FL*.155, y: (i % 2 ? 1 : -1) * FW*.2, done:false}));
+      tr = {t:0, run:false, best: tr.best}; resetBall(FL*10, 0);
+    }
+    if (m === 'keeper') { tr = {saves:0, missed:0, next:2}; place(robots[0], -FL/2 + .2, 0, 0); resetBall(FL*.3, 0); }
+  }
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  $('msg').textContent = '';
+}
+function slotsFor() { return mode === '2v2' ? [0,1,2,3] : mode === '1v1' ? [0,1] : [0]; }
+function place(r, x, y, a) { Object.assign(r, {x, y, a, vx:0, vy:0, w:0}); }
+function placeShot() {
+  resetBall(Math.random() * FL*.3, (Math.random() - .5) * FW*.65);
+  place(robots[0], -FL*.3, 0, 0);
+}
+function goal(team) {
+  goalId++; shake = 1;
+  for (let i = 0; i < 140; i++) parts.push({x: ball.x, y: ball.y, z: .05,
+    vx:(Math.random()-.5)*1.6, vy:(Math.random()-.5)*1.6, vz:.6+Math.random()*1.5, t:1.2+Math.random(),
+    c:['#ffd43b','#ff6b6b','#69db7c','#4dabf7','#da77f2'][i % 5]});
+  [523,659,784,1046].forEach((f, i) => setTimeout(() => beep(f, .3, 'square', .06), i*110));
+  if (mode === 'shoot') { if (team === 0) tr.goals++; phase = 'goal'; phaseT = 1.4; return; }
+  if (mode === 'keeper') { if (team === 1) tr.missed++; phase = 'goal'; phaseT = 1.4; return; }
+  if (mode === 'free') { phase = 'goal'; phaseT = 1.4; return; }
+  score[team]++;
+  if (phase === 'play' && half === 3) { finish(); return; }
+  phase = 'goal'; phaseT = 2.2;
+}
+function finish() {
+  phase = 'over';
+  beep(330, .9, 'square');
+}
+function timeUp() {
+  beep(300, .7, 'square');
+  if (mode === 'shoot' || mode === 'keeper') { phase = 'over'; return; }
+  if (half === 1) { phase = 'break'; phaseT = 60; }
+  else if (half === 2 && score[0] === score[1]) { half = 3; clock = 120; kickoff(); phase = 'count'; phaseT = 3; }
+  else finish();
+}
+
+/* ---------- vaziyatli mashqlar ---------- */
+const rnd = (a, b) => a + Math.random()*(b - a);
+function result(ok, text, wait = 1.5) {
+  if (phase !== 'play') return;
+  tr[ok ? 'ok' : 'fail']++; tr.text = text; phase = 'goal'; phaseT = wait;
+  if (ok) [523,784,1046].forEach((f, i) => setTimeout(() => beep(f, .25, 'square', .06), i*110));
+  else beep(180, .5, 'sawtooth', .06);
+}
+function setBots(list) {           // [x, y, burchak, ai]
+  robots.length = 1;
+  list.forEach(([x, y, a, ai]) => robots.push(Object.assign(makeRobot(1, x, y, a), {npc: ai})));
+}
+const guard = (x, speed, span) => r => ({
+  vx: (x - r.x)*5, vy: clamp((clamp(ball.y, -span, span) - r.y)*6, -speed, speed),
+  w: clamp(Math.atan2(Math.sin(Math.PI - r.a), Math.cos(Math.PI - r.a))*8, -WMAX, WMAX)
+});
+const DRILLS = {
+  spin: {
+    time: 90, hint: "To'p yoningda. Tez burilib, korpus bilan urib yubor",
+    reset() {
+      const x = FL/2 - rnd(.4, .48), y = rnd(-.03, .03), s = Math.random() < .5 ? -1 : 1, c = Math.cos(.6), q = Math.sin(.6);
+      place(robots[0], x, y, s*.6); resetBall(x + .04*c + .14*q, y + s*(.04*q - .14*c));
+      tr.spun = false; tr.t = 0;
+    },
+    update(dt) {
+      if (Math.abs(robots[0].w) > 2.5 && Math.hypot(ball.x - robots[0].x, ball.y - robots[0].y) < .2) tr.spun = true;
+      if ((tr.t += dt) > 12) result(false, "Vaqt tugadi");
+    },
+    goal(team) { if (team === 0) result(tr.spun, tr.spun ? 'Aylanib GOL!' : "Gol, lekin aylanmading"); else result(false, "O'z darvozangga!"); }
+  },
+  block: {
+    time: 90, hint: "To'p darvozangga ketyapti. Yetib borib to'xtat!",
+    reset() {
+      place(robots[0], FL*.12, rnd(-FW*.3, FW*.3), Math.PI);
+      resetBall(FL*.3, rnd(-FW*.3, FW*.3));
+      const tx = -FL/2, ty = rnd(-GW*.3, GW*.3), l = Math.hypot(tx - ball.x, ty - ball.y), v = rnd(1.08, 1.22)*Math.sqrt(l/1.2);
+      ball.vx = (tx - ball.x)/l*v; ball.vy = (ty - ball.y)/l*v; tr.t = 0;
+    },
+    update(dt) {
+      tr.t += dt;
+      if (tr.t > 1 && (ball.vx > -.04 || tr.t > 8)) result(true, "Qutqarding!");
+    },
+    goal(team) { result(team === 0, team === 0 ? 'GOL!' : "O'tib ketdi"); }
+  },
+  penalty: {
+    time: 90, hint: "Darvozabonni aldab gol ur. 10 soniya bor",
+    reset() {
+      resetBall(FL*.17, 0); place(robots[0], FL*.17 - .28, 0, 0);
+      setBots([[FL/2 - .12, rnd(-.1, .1), Math.PI, guard(FL/2 - .12, rnd(.2, .42), GW*.4)]]); tr.t = 0;
+    },
+    update(dt) { if ((tr.t += dt) > 10) result(false, "Vaqt tugadi"); },
+    goal(team) { result(team === 0, team === 0 ? 'GOL!' : "O'z darvozangga!"); }
+  },
+  dribble: {
+    time: 120, hint: "To'pni ikki himoyachidan olib o'tib gol ur",
+    reset() {
+      resetBall(-FL*.25, 0); place(robots[0], -FL*.25 - .28, 0, 0);
+      setBots([[0, -.25, Math.PI, guard(0, .28, FW*.35)], [FL*.27, .25, Math.PI, guard(FL*.27, .34, FW*.3)]]); tr.t = 0;
+    },
+    update(dt) { if ((tr.t += dt) > 25) result(false, "Vaqt tugadi"); },
+    goal(team) { result(team === 0, team === 0 ? 'Aldab GOL!' : "O'z darvozangga!"); }
+  },
+  target: {
+    time: 90, hint: "To'pni sariq doiraga olib borib to'xtat",
+    reset() {
+      resetBall(rnd(-FL*.1, FL*.1), rnd(-FW*.2, FW*.2)); place(robots[0], -FL*.38, 0, 0);
+      tr.x = rnd(FL*.18, FL*.33); tr.y = rnd(-FW*.28, FW*.28); tr.hold = 0;
+    },
+    update(dt) {
+      const inside = Math.hypot(ball.x - tr.x, ball.y - tr.y) < .14;
+      tr.hold = inside && Math.hypot(ball.vx, ball.vy) < .25 ? tr.hold + dt : 0;
+      if (tr.hold > 1) result(true, "Aniq!", 1.2);
+    },
+    goal() { result(false, "Darvozaga emas, doiraga!"); },
+    draw() {
+      poly(ring(tr.x, tr.y, .14, .001), 'rgba(255,212,59,' + (.25 + .5*Math.min(1, tr.hold)) + ')', '#ffd43b', 2.5);
+      poly(ring(tr.x, tr.y, .06, .001), null, '#ffd43b', 1.5);
+    }
+  },
+  garage: {
+    time: 90, noBall: true, hint: "Yashil joyga kirib to'xta",
+    reset() {
+      resetBall(FL*10, 0);
+      if (tr.ok + tr.fail === 0) place(robots[0], 0, 0, 0);
+      let x, y;
+      do { x = rnd(-FL*.36, FL*.36); y = rnd(-FW*.33, FW*.33); } while (Math.hypot(x - robots[0].x, y - robots[0].y) < .45);
+      tr.x = x; tr.y = y; tr.hold = 0;
+    },
+    update(dt) {
+      const r = robots[0], inside = Math.abs(r.x - tr.x) < .07 && Math.abs(r.y - tr.y) < .07;
+      tr.hold = inside && Math.hypot(r.vx, r.vy) < .15 ? tr.hold + dt : 0;
+      if (tr.hold > .8) result(true, "Joyida!", .9);
+    },
+    draw() {
+      const s = .19;
+      poly([[tr.x-s,tr.y-s,.001],[tr.x+s,tr.y-s,.001],[tr.x+s,tr.y+s,.001],[tr.x-s,tr.y+s,.001]], 'rgba(105,219,124,' + (.28 + .5*Math.min(1, tr.hold/.8)) + ')', '#69db7c', 2.5);
+      poly(ring(tr.x, tr.y, .07, .002), null, '#fff', 1.5);
+    }
+  }
+};
+const drill = () => DRILLS[mode];
+function drillRules(dt) {
+  const D = drill();
+  if (phase === 'over') { if ((phaseT -= dt) <= 0) start(mode); return; }
+  if (phase === 'goal') { if ((phaseT -= dt) <= 0) { phase = 'play'; D.reset(); } return; }
+  if (!D.noBall && Math.abs(ball.x) > FL/2 + BR && Math.abs(ball.y) < GW/2) {
+    const team = ball.x > 0 ? 0 : 1;
+    if (team === 0) { goalId++; shake = 1; }
+    return D.goal(team);
+  }
+  D.update(dt);
+  clock -= dt;
+  if (clock <= 0) { clock = 0; phase = 'over'; phaseT = 8; beep(300, .7, 'square'); }
+}
+
+/* ---------- boshqaruv ---------- */
+addEventListener('keydown', e => {
+  if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter'].includes(e.code)) {
+    e.preventDefault();
+    if (document.activeElement) document.activeElement.blur();
+  }
+  keys[e.code] = true;
+  if (e.code === 'KeyM') $('menu').classList.toggle('hide');
+  if (e.code === 'Space' && phase === 'break') phaseT = 0;
+});
+addEventListener('keyup', e => keys[e.code] = false);
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+const KEYMAP = {
+  0: ['KeyW','KeyS','KeyA','KeyD'],
+  1: ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
+};
+function control(r, dt) {
+  if (r.npc) return r.npc(r);
+  const km = KEYMAP[r.slot];
+  let y = 0, rot = 0;
+  const kd = km && km.some(k => keys[k]);
+  if (owner[r.slot] !== null) ({y, r:rot} = input[r.slot]);
+  else if (kd || (r.slot === 0 && !['1v1','2v2'].includes(mode)) || +$('bots').value === 0) {
+    if (km) { y = !!keys[km[0]] - !!keys[km[1]]; rot = !!keys[km[3]] - !!keys[km[2]]; }
+    r.human = 1.5;
+  } else if (r.human > 0) { r.human -= dt; }
+  else return bot(r, dt);
+  return {vx: Math.cos(r.a)*y*VMAX, vy: Math.sin(r.a)*y*VMAX, w: -rot*WMAX*.7};
+}
+function bot(r, dt) {
+  const skill = +$('bots').value, dir = r.team ? -1 : 1, gx = dir*FL/2;
+  const mates = robots.filter(o => o.team === r.team);
+  const dist = o => Math.hypot(o.x - ball.x, o.y - ball.y);
+  const chaser = mates.length < 2 || mates.every(o => o === r || dist(r) <= dist(o));
+  let tx, ty, look = null;
+  let ux = gx - ball.x, uy = -ball.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+  if (chaser) {
+    if (stuckT > 1.2) {                    // to'p tiqilgan: yonidan aylanib urinadi
+      const t = (Math.floor(stuckT/1.6) % 2 ? -1 : 1) * (r.team ? .75 : 1.25), cs = Math.cos(t), sn = Math.sin(t);
+      [ux, uy] = [ux*cs - uy*sn, ux*sn + uy*cs];
+    }
+    const along =(r.x - ball.x)*ux + (r.y - ball.y)*uy;       // manfiy = robot to'p orqasida
+    const side = -(r.x - ball.x)*uy + (r.y - ball.y)*ux;
+    if (along < -.09 && Math.abs(side) < .045 + -along*.25) {
+      tx = ball.x + ux*.19; ty = ball.y + uy*.19; look = Math.atan2(uy, ux);
+    } else if (along < -.02) {
+      tx = ball.x - ux*.16; ty = ball.y - uy*.16; look = Math.atan2(uy, ux);
+    } else {
+      const sg = side >= 0 ? 1 : -1;
+      tx = ball.x - ux*.21 - uy*.22*sg; ty = ball.y - uy*.21 + ux*.22*sg;
+    }
+    tx = clamp(tx, -FL/2 + .115, FL/2 - .115); ty = clamp(ty, -FW/2 + .1, FW/2 - .1);
+    // to'p devorga yopishgan bo'lsa, to'g'ridan-to'g'ri borib chiqaradi
+    if ((Math.abs(ball.y) > FW/2 - .06 || Math.abs(ball.x) > FL/2 - .06) && (ball.x - r.x)*dir > -.02) { tx = ball.x; ty = ball.y; look = null; }
+  } else {
+    tx = clamp(ball.x - dir*FL*.3, -FL*.27, FL*.27); ty = ball.y*.55;
+  }
+  let face = look ?? Math.atan2(ball.y - r.y, ball.x - r.x);
+  let da = Math.atan2(Math.sin(face - r.a), Math.cos(face - r.a));
+  let vx = (tx - r.x)*6, vy = (ty - r.y)*6;
+  const v = Math.hypot(vx, vy), lim = VMAX*skill*.85*(r.boost = (r.boostT = (r.boostT || 0) - dt) > 0 ? r.boost : (r.boostT = 1 + Math.random()*2, .65 + Math.random()*.6));
+  if (v > lim) { vx *= lim/v; vy *= lim/v; }
+  return {vx, vy, w: clamp(da*9, -WMAX, WMAX)*skill};
+}
+
+/* ---------- fizika ---------- */
+function corners(r) {
+  const c = Math.cos(r.a), s = Math.sin(r.a);
+  return [[HL,HW],[HL,-HW],[-HL,-HW],[-HL,HW]].map(([l,w]) => [r.x + c*l - s*w, r.y + s*l + c*w]);
+}
+function robotWalls(r) {
+  for (const [px, py] of corners(r)) {
+    if (px > FL/2) { r.x -= px - FL/2; if (r.vx > 0) r.vx = 0; }
+    if (px < -FL/2) { r.x -= px + FL/2; if (r.vx < 0) r.vx = 0; }
+    if (py > FW/2) { r.y -= py - FW/2; if (r.vy > 0) r.vy = 0; }
+    if (py < -FW/2) { r.y -= py + FW/2; if (r.vy < 0) r.vy = 0; }
+  }
+}
+function robotRobot(A, B) {
+  const ca = corners(A), cb = corners(B);
+  let best = 1e9, nx = 0, ny = 0;
+  for (const ang of [A.a, A.a + Math.PI/2, B.a, B.a + Math.PI/2]) {
+    const ax = Math.cos(ang), ay = Math.sin(ang);
+    const pa = ca.map(p => p[0]*ax + p[1]*ay), pb = cb.map(p => p[0]*ax + p[1]*ay);
+    const o = Math.min(Math.max(...pa) - Math.min(...pb), Math.max(...pb) - Math.min(...pa));
+    if (o <= 0) return;
+    if (o < best) { best = o; nx = ax; ny = ay; }
+  }
+  if ((B.x - A.x)*nx + (B.y - A.y)*ny < 0) { nx = -nx; ny = -ny; }
+  A.x -= nx*best/2; A.y -= ny*best/2; B.x += nx*best/2; B.y += ny*best/2;
+  const rv = (B.vx - A.vx)*nx + (B.vy - A.vy)*ny;
+  if (rv < 0) {
+    const j = -rv*.6;
+    A.vx -= nx*j; A.vy -= ny*j; B.vx += nx*j; B.vy += ny*j;
+    if (rv < -.7) { shake = Math.max(shake, .3); beep(120, .08, 'sawtooth', .04); }
+  }
+}
+function ballRobot(r) {
+  const c = Math.cos(r.a), s = Math.sin(r.a), dx = ball.x - r.x, dy = ball.y - r.y;
+  const l = c*dx + s*dy, w = -s*dx + c*dy;
+  let nl, nw, pen;
+  if (Math.abs(w) < PW && Math.abs(l) > .075) {
+    const e = Math.sign(l), f = PM + PD*(w/PW)**2, df = 2*PD*w/(PW*PW), q = Math.hypot(1, df);
+    const gap = (Math.abs(l) - f)/q;
+    if (gap >= BR) return;
+    nl = e/q; nw = -df/q; pen = BR - gap;
+  } else {
+    const cl = clamp(l, -HL, HL), cw = clamp(w, -HW, HW);
+    if (l === cl && w === cw) {
+      if (HL - Math.abs(l) < HW - Math.abs(w)) { nl = Math.sign(l) || 1; nw = 0; pen = HL - Math.abs(l) + BR; }
+      else { nl = 0; nw = Math.sign(w) || 1; pen = HW - Math.abs(w) + BR; }
+    } else {
+      const d = Math.hypot(l - cl, w - cw);
+      if (d >= BR) return;
+      nl = (l - cl)/d; nw = (w - cw)/d; pen = BR - d;
+    }
+  }
+  const nx = c*nl - s*nw, ny = s*nl + c*nw;
+  const im = 1/BM + 1/RM, kb = (1/BM)/im, kr = (1/RM)/im;
+  ball.x += nx*pen*kb; ball.y += ny*pen*kb; r.x -= nx*pen*kr; r.y -= ny*pen*kr;
+  const px = ball.x - r.x, py = ball.y - r.y;
+  const rv = (ball.vx - r.vx + r.w*py)*nx + (ball.vy - r.vy - r.w*px)*ny;
+  if (rv < 0) {
+    const j = -(1 + .42)*rv/im;
+    ball.vx += nx*j/BM; ball.vy += ny*j/BM; r.vx -= nx*j/RM; r.vy -= ny*j/RM;
+    if (rv < -.5) beep(900, .05, 'sine', .05);
+  }
+}
+function ballWalls() {
+  const inMouth = Math.abs(ball.y) < GW/2 - BR, e = .58;
+  if (Math.abs(ball.x) > FL/2 - BR) {
+    if (inMouth || Math.abs(ball.x) > FL/2 + BR) {
+      const back = FL/2 + GD - BR;
+      if (Math.abs(ball.x) > back) { ball.x = Math.sign(ball.x)*back; ball.vx *= -.1; ball.vy *= .5; }
+      if (Math.abs(ball.x) > FL/2 && Math.abs(ball.y) > GW/2 - BR) { ball.y = Math.sign(ball.y)*(GW/2 - BR); ball.vy *= -.2; }
+    } else {
+      if (Math.abs(ball.vx) > .5) beep(500, .05, 'sine', .04);
+      ball.x = Math.sign(ball.x)*(FL/2 - BR); ball.vx *= -e;
+    }
+  }
+  if (Math.abs(ball.y) > FW/2 - BR) {
+    if (Math.abs(ball.vy) > .5) beep(500, .05, 'sine', .04);
+    ball.y = Math.sign(ball.y)*(FW/2 - BR); ball.vy *= -e;
+  }
+}
+function roll(dx, dy) {
+  const d = Math.hypot(dx, dy); if (d < 1e-7) return;
+  const x = -dy/d, y = dx/d, t = d/BR, c = Math.cos(t), s = Math.sin(t), k = 1 - c;
+  const Q = [c+x*x*k, x*y*k, y*s,  x*y*k, c+y*y*k, -x*s,  -y*s, x*s, c], R = ball.R, N = [];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) N.push(Q[i*3]*R[j] + Q[i*3+1]*R[3+j] + Q[i*3+2]*R[6+j]);
+  ball.R = N;
+}
+function physics(dt) {
+  const live = phase === 'play' || phase === 'goal';
+  for (const r of robots) {
+    let u = phase === 'play' ? control(r, dt) : null;
+    u = u || {vx:0, vy:0, w:0};
+    const kv = 1 - Math.exp(-dt/.11), kw = 1 - Math.exp(-dt/.07);
+    r.vx += (u.vx - r.vx)*kv; r.vy += (u.vy - r.vy)*kv; r.w += (u.w - r.w)*kw;
+  }
+  if (!live) return;
+  const N = 8, h = dt/N;
+  for (let n = 0; n < N; n++) {
+    for (const r of robots) { r.x += r.vx*h; r.y += r.vy*h; r.a += r.w*h; }
+    const ox = ball.x, oy = ball.y;
+    ball.x += ball.vx*h; ball.y += ball.vy*h;
+    // devor tagidagi qiya bort: to'p chetda qolib ketmay, maydonga dumalab tushadi
+    if (Math.abs(ball.y) > FW/2 - .09) ball.vy -= Math.sign(ball.y)*.75*h;
+    if (Math.abs(ball.x) > FL/2 - .09 && Math.abs(ball.y) > GW/2) ball.vx -= Math.sign(ball.x)*.75*h;
+    const v = Math.hypot(ball.vx, ball.vy);
+    if (v > 0) { const nv = Math.max(0, v - (.28 + .22*v)*h); ball.vx *= nv/v; ball.vy *= nv/v; }
+    for (let i = 0; i < robots.length; i++) for (let j = i+1; j < robots.length; j++) robotRobot(robots[i], robots[j]);
+    if (mode !== 'slalom' && !drill()?.noBall) for (const r of robots) ballRobot(r);
+    for (const r of robots) robotWalls(r);
+    if (mode !== 'slalom' && !drill()?.noBall) { ballWalls(); roll(ball.x - ox, ball.y - oy); }
+  }
+  for (const r of robots) {
+    const f = Math.cos(r.a)*r.vx + Math.sin(r.a)*r.vy, sd = -Math.sin(r.a)*r.vx + Math.cos(r.a)*r.vy, k = r.w*.13;
+    [f - sd - k, f + sd + k, f + sd - k, f - sd + k].forEach((v, i) => r.spin[i] += v*dt/.029);
+  }
+}
+function rules(dt) {
+  if (paused) return;
+  if (drill()) { $('warn').style.display = 'none'; return drillRules(dt); }
+  if (phase === 'count') { phaseT -= dt; if (phaseT <= 0) { phase = 'play'; beep(880, .4, 'square'); } return; }
+  if (phase === 'break') { phaseT -= dt; if (phaseT <= 0) { half = 2; clock = 120; kickoff(); phase = 'count'; phaseT = 3; } return; }
+  if (phase === 'goal') {
+    phaseT -= dt;
+    if (phaseT <= 0) {
+      if (mode === 'shoot') { placeShot(); phase = 'play'; }
+      else if (mode === 'keeper') { resetBall(FL*.3, 0); tr.next = 1.5; phase = 'play'; }
+      else if (mode === 'free') { resetBall(); phase = 'play'; }
+      else { kickoff(); phase = 'count'; phaseT = 2; }
+    }
+    return;
+  }
+  if (phase !== 'play') return;
+  if (mode === 'slalom') {
+    const r = robots[0];
+    if (!tr.done) {
+      if (!tr.run && Math.hypot(r.vx, r.vy) > .05) tr.run = true;
+      if (tr.run) tr.t += dt;
+      const next = cones.find(c => !c.done);
+      if (next && Math.hypot(r.x - next.x, r.y - next.y) < .17) { next.done = true; beep(700, .15); }
+      if (cones.every(c => c.done)) { tr.done = true; tr.best = Math.min(tr.best || 1e9, tr.t); setTimeout(() => { if (mode === 'slalom') { cones.forEach(c => c.done = false); tr.t = 0; tr.run = false; tr.done = false; } }, 3500); }
+    }
+    return;
+  }
+  if (Math.abs(ball.x) > FL/2 + BR && Math.abs(ball.y) < GW/2) return goal(ball.x > 0 ? 0 : 1);
+  if (mode === 'keeper') {
+    tr.next -= dt;
+    if (tr.next <= 0) {
+      if (tr.live) tr.saves++;
+      tr.live = true; tr.next = 2.6;
+      const y = (Math.random() - .5)*FW*.7;
+      resetBall(FL*.38, y);
+      const ty = (Math.random() - .5)*GW*.85, dx = -FL/2 - ball.x, dy = ty - y, l = Math.hypot(dx, dy), sp = 1.7 + Math.random()*.8;
+      ball.vx = dx/l*sp; ball.vy = dy/l*sp; beep(400, .1);
+    }
+  }
+  if (mode === 'free' || mode === 'keeper' && phase !== 'play') return;
+  if (mode !== 'free') { clock -= dt; if (clock <= 0) { clock = 0; return timeUp(); } }
+  if (mode === '1v1' || mode === '2v2') {
+    if (Math.hypot(ball.x - stuckP[0], ball.y - stuckP[1]) > .06) { stuckP = [ball.x, ball.y]; stuckT = 0; }
+    else if ((stuckT += dt) > 10) { resetBall(); beep(300, .4, 'square'); }
+  }
+  let warn = '';
+  if (stuckT > 6) warn = "To'p tiqildi: " + Math.ceil(10 - stuckT) + " soniyadan keyin markazga";
+  if (mode === '2v2') for (const t of [0,1]) {
+    const gx = t ? FL/2 : -FL/2;
+    const inside = robots.filter(r => r.team === t && Math.abs(r.x - gx) < FL*.17 && Math.abs(r.y) < GW*.8).length === 2;
+    defT[t] = inside ? defT[t] + dt : 0;
+    if (defT[t] > 2) warn = (t ? 'QIZIL' : "KO'K") + " jamoa: ikkala robot jarima maydonida! Haqiqiy o'yinda penalti berilishi mumkin";
+  }
+  $('warn').style.display = warn ? 'block' : 'none'; $('warn').textContent = warn;
+}
+
+/* ---------- 3D chizish ---------- */
+const cv = $('c'), g = cv.getContext('2d');
+let VW, VH, cam;
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  VW = innerWidth; VH = innerHeight; cv.width = VW*d; cv.height = VH*d; g.setTransform(d,0,0,d,0,0);
+}
+addEventListener('resize', resize); resize();
+function setCam() {
+  const el = camTop ? 1.553 : .83, s = Math.sin(el), c = Math.cos(el);
+  const cam0 = {s, c, D: 2.7*FL/1.83, f: 1, ox: 0, oy: 0};
+  cam = cam0;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const x of [-FL/2-GD, FL/2+GD]) for (const y of [-FW/2, FW/2]) for (const z of [0, .12]) {
+    const p = P(x, y, z); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
+  }
+  cam.f = Math.min(VW*.93/(x1 - x0), (VH - 120)*.95/(y1 - y0));
+  cam.ox = VW/2 - (x0 + x1)/2*cam.f + (Math.random() - .5)*shake*9;
+  cam.oy = VH/2 + 40 - (y0 + y1)/2*cam.f + (Math.random() - .5)*shake*9;
+}
+function P(x, y, z) {
+  const depth = cam.D + y*cam.c - z*cam.s, up = y*cam.s + z*cam.c;
+  return [cam.ox + cam.f*x/depth, cam.oy - cam.f*up/depth, depth];
+}
+function poly(pts, fill, stroke, lw = 1) {
+  g.beginPath();
+  pts.forEach((p, i) => { const q = P(...p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); });
+  g.closePath();
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
+}
+function line3(a, b, color, lw = 2) {
+  const p = P(...a), q = P(...b);
+  g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.strokeStyle = color; g.lineWidth = lw; g.stroke();
+}
+const ring = (x, y, rad, z = 0, n = 40, a0 = 0, a1 = Math.PI*2) =>
+  Array.from({length: n+1}, (_, i) => [x + Math.cos(a0 + (a1-a0)*i/n)*rad, y + Math.sin(a0 + (a1-a0)*i/n)*rad, z]);
+function drawField() {
+  const L = FL/2, W = FW/2;
+  for (let i = 0; i < 10; i++)
+    poly([[-L + i*FL/10, -W, 0], [-L + (i+1)*FL/10, -W, 0], [-L + (i+1)*FL/10, W, 0], [-L + i*FL/10, W, 0]], i % 2 ? '#1f8a3b' : '#1a7a33');
+  const wl = '#ffffffc0';
+  poly([[-L+.01,-W+.01,0],[L-.01,-W+.01,0],[L-.01,W-.01,0],[-L+.01,W-.01,0]], null, wl, 2);
+  line3([0,-W,0], [0,W,0], wl);
+  poly(ring(0, 0, FW*.17), null, wl, 2);
+  for (const d of [-1, 1]) poly([[d*L,-GW*.8,0],[d*(L-FL*.17),-GW*.8,0],[d*(L-FL*.17),GW*.8,0],[d*L,GW*.8,0]], null, wl, 2);
+  for (const d of [-1, 1]) {
+    poly([[d*L,-GW/2,0],[d*(L+GD),-GW/2,0],[d*(L+GD),GW/2,0],[d*L,GW/2,0]], d < 0 ? '#1d63ed55' : '#e0313155');
+    const col = d < 0 ? '#74c0fc' : '#ff8787', H = .11;
+    for (let i = 0; i <= 8; i++) { const y = -GW/2 + i*GW/8; line3([d*(L+GD),y,0], [d*(L+GD),y,H], '#ffffff40', 1); line3([d*(L+GD),y,H], [d*L,y,H], '#ffffff30', 1); }
+    for (const y of [-GW/2, GW/2]) { line3([d*L,y,0], [d*L,y,H], col, 4); line3([d*L,y,H], [d*(L+GD),y,H], col, 2); }
+    line3([d*L,-GW/2,H], [d*L,GW/2,H], col, 4);
+  }
+}
+function drawWalls(front) {
+  const L = FL/2, W = FW/2, h = front ? WALL*.55 : WALL, a = front ? '#dfe7f055' : '#cfd9e6';
+  if (front) poly([[-L,-W,0],[L,-W,0],[L,-W,h],[-L,-W,h]], a, '#fff8');
+  else {
+    poly([[-L,W,0],[L,W,0],[L,W,h],[-L,W,h]], a, '#8796aa');
+    for (const d of [-1, 1]) for (const [y0, y1] of [[-W,-GW/2],[GW/2,W]])
+      poly([[d*L,y0,0],[d*L,y1,0],[d*L,y1,h],[d*L,y0,h]], '#b9c6d6cc', '#8796aa');
+  }
+}
+function shade(rgb, k, a = 1) { return 'rgba(' + rgb.map(v => Math.round(clamp(v*k, 0, 255))).join(',') + ',' + a + ')'; }
+function drawRobot(r) {
+  const c = Math.cos(r.a), s = Math.sin(r.a);
+  const T = (l, w, z) => [r.x + c*l - s*w, r.y + s*l + c*w, z];
+  poly(ring(r.x + .02, r.y - .015, .15, 0, 24), '#00000045');
+  poly(ring(r.x, r.y, .158, .001, 40), null, r.team ? '#ff6b6b' : '#4dabf7', owner[r.slot] !== null ? 3.5 : 1.5);
+  const col = r.team ? [224,49,49] : [29,99,237], dark = col.map(v => v*.72);
+  const prism = (faces, base, z0, z1, rgb, layers) => {
+    const n = base.length;
+    for (let i = 0; i < n; i++) {
+      const a = base[i], b = base[(i+1) % n];
+      const A = T(a[0],a[1],z0), B = T(b[0],b[1],z0), C = T(b[0],b[1],z1), D = T(a[0],a[1],z1);
+      let nl = b[1] - a[1], nw = a[0] - b[0]; const q = Math.hypot(nl, nw); nl /= q; nw /= q;
+      const nx = c*nl - s*nw, ny = s*nl + c*nw;
+      const mx = (A[0]+B[0])/2, my = (A[1]+B[1])/2;
+      if (nx*(0 - mx) + ny*(-cam.D*cam.c - my) <= 0 && !camTop) continue;
+      faces.push({pts:[A,B,C,D], d:P(mx, my, (z0+z1)/2)[2], fill:shade(rgb, .55 + .45*Math.max(0, -.5*nx - .8*ny + .3)), layers});
+    }
+    faces.push({pts:base.map(p => T(p[0], p[1], z1)), d:-1e3 + z1, top:true, fill:shade(rgb, 1.12)});
+  };
+  const paint = faces => {
+    faces.sort((a, b) => (a.top ? 1 : 0) - (b.top ? 1 : 0) || b.d - a.d);
+    for (const f of faces) {
+      poly(f.pts, f.fill, f.layers ? null : '#00000055', .7);
+      if (f.layers) for (let k = 0; k <= 6; k++) {       // PLA qatlam chiziqlari
+        const u = k/6, mix = (p, q) => p.map((v, j) => v + (q[j] - v)*u);
+        line3(mix(f.pts[0], f.pts[3]), mix(f.pts[1], f.pts[2]), '#0000002e', .7);
+      }
+    }
+  };
+  const deck = [[.094,-.0905],[.097,-.084],[.097,.084],[.094,.0905],[-.094,.0905],[-.097,.084],[-.097,-.084],[-.094,-.0905]];
+  let low = []; prism(low, deck, .010, .016, dark); paint(low);
+  // old va orqa yoysimon ponalar + g'ildiraklar, uzoqdan yaqinga
+  const groups = [];
+  for (const e of [1, -1]) {
+    const pts = Array.from({length:13}, (_, i) => { const w = -PW + i*PW/6; return [e*(PM + PD*(w/PW)**2), w]; });
+    pts.push([e*.092, PW], [e*.092, -PW]);
+    if (e < 0) pts.reverse();
+    const f = []; prism(f, pts, .003, .043, col, true);
+    groups.push({d:P(...T(e*.1, 0, .02))[2], f});
+  }
+  [[.052,.075,0],[.052,-.075,1],[-.052,.075,2],[-.052,-.075,3]].forEach(([l, w, i]) => {
+    const f = [], n = 14, R = .033, hw = .013;
+    for (let k = 0; k < n; k++) {
+      const p = (t, ww) => T(l + Math.cos(t)*R, ww, R + Math.sin(t)*R);
+      const t0 = k/n*6.2832, t1 = (k+1)/n*6.2832;
+      const lit = Math.floor((k + r.spin[i]*n/6.2832) % 3 + 3) % 3 === 0;
+      const pts = [p(t0,w-hw), p(t1,w-hw), p(t1,w+hw), p(t0,w+hw)];
+      f.push({pts, d:P(...pts[0])[2], fill: lit ? '#4b535f' : '#181c23'});
+    }
+    f.sort((a, b) => b.d - a.d);
+    groups.push({d:P(...T(l, w, R))[2], f, wheel:true});
+  });
+  groups.sort((a, b) => b.d - a.d).forEach(G => {
+    if (G.wheel) G.f.forEach(q => poly(q.pts, q.fill, '#00000055', .7)); else paint(G.f);
+  });
+  let top = []; prism(top, deck, .060, .066, col); paint(top);
+  const z = .0665;
+  for (const [l, w, i] of [[.052,.075],[.052,-.075],[-.052,.075],[-.052,-.075]]) {
+    poly([T(l-.034,w-.013,z), T(l+.034,w-.013,z), T(l+.034,w+.013,z), T(l-.034,w+.013,z)], '#14181e');
+    for (let k = 0; k < 4; k++) {
+      const u = -.028 + ((k*.018 + r.spin[w > 0 ? (l > 0 ? 0 : 2) : (l > 0 ? 1 : 3)]*.012) % .072 + .072) % .072 * (.056/.072);
+      line3(T(l+u,w-.011,z), T(l+u,w+.011,z), '#4b535f', 1.5);
+    }
+  }
+  poly([T(.01,-.027,z), T(.052,-.027,z), T(.052,.027,z), T(.01,.027,z)], '#b03030');
+  poly([T(.088,0,z), T(.063,.022,z), T(.063,-.022,z)], '#fff');
+  const led = owner[r.slot] !== null ? '#69db7c' : '#ffd43b', lp = P(...T(-.08, .038, z));
+  g.beginPath(); g.arc(lp[0], lp[1], cam.f*.006/lp[2], 0, 7); g.fillStyle = led; g.shadowColor = led; g.shadowBlur = 12; g.fill(); g.shadowBlur = 0;
+  const np = P(...T(-.04, 0, z));
+  g.fillStyle = '#fff'; g.font = '800 ' + Math.round(cam.f*.055/np[2]) + 'px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(r.slot < 2 ? '1' : '2', np[0], np[1]);
+}
+const dimples = Array.from({length:110}, (_, i) => {
+  const z = 1 - 2*(i + .5)/110, q = Math.sqrt(1 - z*z), t = i*2.39996;
+  return [Math.cos(t)*q, Math.sin(t)*q, z];
+});
+function drawBall() {
+  if (Math.abs(ball.x) > FL) return;
+  poly(ring(ball.x + .012, ball.y - .009, BR*1.15, 0, 18), '#00000055');
+  const p = P(ball.x, ball.y, BR), R = cam.f*BR/p[2], v = Math.hypot(ball.vx, ball.vy);
+  if (v > 1.2) for (let k = 1; k < 7; k++) {
+    const q = P(ball.x - ball.vx*k*.009, ball.y - ball.vy*k*.009, BR);
+    g.beginPath(); g.arc(q[0], q[1], R*(1 - k*.1), 0, 7); g.fillStyle = 'rgba(255,255,255,' + (.2 - k*.028) + ')'; g.fill();
+  }
+  const gr = g.createRadialGradient(p[0] - R*.35, p[1] - R*.4, R*.05, p[0], p[1], R);
+  gr.addColorStop(0, '#fff'); gr.addColorStop(.7, '#e9edf2'); gr.addColorStop(1, '#a9b3c0');
+  g.beginPath(); g.arc(p[0], p[1], R, 0, 7); g.fillStyle = gr; g.fill();
+  const M = ball.R;
+  for (const d of dimples) {
+    const x = M[0]*d[0] + M[1]*d[1] + M[2]*d[2], y = M[3]*d[0] + M[4]*d[1] + M[5]*d[2], z = M[6]*d[0] + M[7]*d[1] + M[8]*d[2];
+    const toward = -y*cam.c + z*cam.s; if (toward < .15) continue;
+    g.beginPath(); g.arc(p[0] + x*R*.93, p[1] - (y*cam.s + z*cam.c)*R*.93, R*.075*(.5 + toward*.5), 0, 7);
+    g.fillStyle = 'rgba(90,105,125,' + (.12 + .2*toward) + ')'; g.fill();
+  }
+}
+function drawCone(cn) {
+  const next = cones.find(c => !c.done) === cn;
+  poly(ring(cn.x, cn.y, .17, .001, 40), cn.done ? '#69db7c30' : next ? '#ffd43b40' : '#ffffff12', next ? '#ffd43b' : null, 2);
+  const col = cn.done ? '#37b24d' : '#f76707', a = P(cn.x - .035, cn.y, 0), b = P(cn.x + .035, cn.y, 0), t = P(cn.x, cn.y, .12);
+  g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(t[0], t[1]); g.closePath(); g.fillStyle = col; g.fill();
+}
+function draw(dt) {
+  shake = Math.max(0, shake - dt*3);
+  setCam();
+  const bg = g.createRadialGradient(VW/2, VH/2, 50, VW/2, VH/2, VW*.8);
+  bg.addColorStop(0, '#152238'); bg.addColorStop(1, '#05080e');
+  g.fillStyle = bg; g.fillRect(0, 0, VW, VH);
+  drawField(); drill()?.draw?.(); drawWalls(false);
+  const items = robots.map(r => ({d:P(r.x, r.y, .04)[2], f:() => drawRobot(r)}));
+  if (mode !== 'slalom' && !drill()?.noBall) items.push({d:P(ball.x, ball.y, BR)[2], f:drawBall});
+  cones.forEach(cn => items.push({d:P(cn.x, cn.y, .05)[2], f:() => drawCone(cn)}));
+  items.sort((a, b) => b.d - a.d).forEach(i => i.f());
+  drawWalls(true);
+  parts = parts.filter(p => (p.t -= dt) > 0);
+  for (const p of parts) {
+    p.vz -= 3*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.z = Math.max(0, p.z + p.vz*dt);
+    if (p.z === 0) { p.vx *= .9; p.vy *= .9; }
+    const q = P(p.x, p.y, p.z); g.fillStyle = p.c; g.globalAlpha = Math.min(1, p.t); g.fillRect(q[0], q[1], 6, 6);
+  }
+  g.globalAlpha = 1;
+}
+function hud() {
+  let sc = score[0] + ' : ' + score[1], tm = '', msg = '';
+  const mm = Math.floor(Math.ceil(clock)/60), ss = String(Math.ceil(clock) % 60).padStart(2, '0');
+  if (mode === '1v1' || mode === '2v2') {
+    tm = (half === 3 ? 'Oltin gol' : half + "-bo'lim") + ' · ' + mm + ':' + ss;
+    if (phase === 'count') msg = String(Math.ceil(phaseT));
+    if (phase === 'goal') msg = 'GOOOL!';
+    if (phase === 'break') tm = 'Tanaffus: ' + Math.ceil(phaseT) + ' s (Probel: davom etish)';
+    if (phase === 'over') msg = score[0] === score[1] ? 'Durang! Penalti' : score[0] > score[1] ? "KO'K yutdi 🏆" : 'QIZIL yutdi 🏆';
+  } else if (mode === 'shoot') {
+    sc = '🎯 ' + tr.goals; tm = Math.ceil(clock) + ' s';
+    if (phase === 'goal') msg = 'GOOOL!';
+    if (phase === 'over') msg = tr.goals + ' ta gol 🏆';
+  } else if (drill()) {
+    sc = '✅ ' + tr.ok + '   ❌ ' + tr.fail; tm = Math.ceil(clock) + ' s · ' + drill().hint;
+    if (phase === 'goal') msg = tr.text;
+    if (phase === 'over') msg = tr.ok + ' marta uddalading 🏆';
+  } else if (mode === 'keeper') {
+    sc = '🧤 ' + tr.saves + '  |  ⚽ ' + tr.missed; tm = Math.ceil(clock) + ' s';
+    if (phase === 'over') msg = tr.saves + ' ta qaytarish 🏆';
+  } else if (mode === 'slalom') {
+    sc = '⏱ ' + tr.t.toFixed(1); tm = tr.best ? 'Rekord: ' + tr.best.toFixed(1) + ' s' : "Konuslarni tartib bilan o'ting";
+    if (tr.done) msg = tr.t.toFixed(1) + ' s 🏁';
+  } else { sc = 'Erkin'; tm = "Xohlaganingcha mashq qil"; if (phase === 'goal') msg = 'GOOOL!'; }
+  if (paused) msg = 'PAUZA';
+  $('score').textContent = sc; $('time').textContent = tm; $('msg').textContent = msg;
+  $('msg').style.fontSize = msg.length > 8 ? 'min(6vw,70px)' : '';
+  return {sc, tm};
+}
+
+/* ---------- QR kod (versiya 4, L daraja, bayt rejimi) ---------- */
+function rsCode(data, n) {
+  const E = [], L = [];
+  for (let i = 0, x = 1; i < 255; i++) { E[i] = x; L[x] = i; x <<= 1; if (x & 256) x ^= 0x11d; }
+  const mul = (a, b) => a && b ? E[(L[a] + L[b]) % 255] : 0;
+  let gen = [1];
+  for (let i = 0; i < n; i++) { const q = [...gen, 0]; gen.forEach((c, j) => q[j+1] ^= mul(c, E[i])); gen = q; }
+  const r = Array(n).fill(0);
+  for (const b of data) { const f = b ^ r.shift(); r.push(0); for (let j = 0; j < n; j++) r[j] ^= mul(gen[j+1], f); }
+  return r;
+}
+function qrMatrix(text) {
+  const bytes = [...new TextEncoder().encode(text)];
+  if (bytes.length > 78) throw new Error('matn uzun');
+  const bits = [], put = (v, n) => { for (let i = n-1; i >= 0; i--) bits.push(v >> i & 1); };
+  put(4, 4); put(bytes.length, 8); bytes.forEach(b => put(b, 8)); put(0, 4);
+  while (bits.length % 8) bits.push(0);
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i+8).join(''), 2));
+  for (let k = 0; data.length < 80; k++) data.push(k % 2 ? 17 : 236);
+  const all = [...data, ...rsCode(data, 20)];
+  const N = 33, m = Array.from({length:N}, () => Array(N).fill(null));
+  const set = (x, y, v) => { if (x >= 0 && y >= 0 && x < N && y < N) m[y][x] = v ? 1 : 0; };
+  for (const [cx, cy] of [[3,3],[N-4,3],[3,N-4]])
+    for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
+      const d = Math.max(Math.abs(x), Math.abs(y)); set(cx+x, cy+y, d !== 2 && d !== 4);
+    }
+  for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) set(26+x, 26+y, Math.max(Math.abs(x), Math.abs(y)) !== 1);
+  for (let i = 8; i < N-8; i++) { set(i, 6, i % 2 === 0); set(6, i, i % 2 === 0); }
+  const F = 0b111011111000100, fb = i => F >> i & 1;
+  for (let i = 0; i <= 5; i++) set(8, i, fb(i));
+  set(8, 7, fb(6)); set(8, 8, fb(7)); set(7, 8, fb(8));
+  for (let i = 9; i < 15; i++) set(14-i, 8, fb(i));
+  for (let i = 0; i < 8; i++) set(N-1-i, 8, fb(i));
+  for (let i = 8; i < 15; i++) set(8, N-15+i, fb(i));
+  set(8, N-8, 1);
+  let k = 0;
+  for (let right = N-1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let v = 0; v < N; v++) for (let j = 0; j < 2; j++) {
+      const x = right - j, y = ((right + 1) & 2) === 0 ? N-1-v : v;
+      if (m[y][x] !== null) continue;
+      const bit = k < all.length*8 ? all[k >> 3] >> (7 - (k & 7)) & 1 : 0; k++;
+      m[y][x] = bit ^ ((x + y) % 2 === 0 ? 1 : 0);
+    }
+  }
+  return m;
+}
+function newRoom() {
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  const r = {code: String(1000 + Math.floor(Math.random()*9000)), key};
+  try { localStorage.setItem('robofutbolXona', JSON.stringify(r)); } catch (e) {}
+  return r;
+}
+let room = null;
+try { room = JSON.parse(localStorage.getItem('robofutbolXona')); } catch (e) {}
+if (!room || !/^\d{4}$/.test(room.code) || !room.key) room = newRoom();
+function showRoom() {
+  $('code').textContent = room.code;
+  $('url').textContent = location.host + '/pult';
+  if ($('qr').style.display === 'flex') showQR();
+}
+function showQR() {
+  $('qrCards').replaceChildren(...slotsFor().map(i => {
+    const card = document.createElement('div'); card.className = 'qrCard'; card.style.borderColor = i % 2 ? '#e03131' : '#1d63ed';
+    const url = location.origin + '/pult?r=' + room.code + '&s=' + i;
+    const cv = document.createElement('canvas'), m = qrMatrix(url), S = 8, Q = 4;
+    cv.width = cv.height = (m.length + Q*2)*S;
+    const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = '#000';
+    m.forEach((row, r) => row.forEach((v, c) => { if (v) x.fillRect((c+Q)*S, (r+Q)*S, S, S); }));
+    const b = document.createElement('b'); b.textContent = (i % 2 ? '🔴 ' : '🔵 ') + NAMES[i];
+    const t = document.createElement('small'); t.textContent = url;
+    card.append(b, cv, t); return card;
+  }));
+  $('qr').style.display = 'flex';
+}
+$('qrClose').onclick = () => { $('qr').style.display = 'none'; };
+
+
+/* ---------- telefonlar ---------- */
+let ws, replaced = false;
+function takenOver() {
+  replaced = true; owner.fill(null); paused = true;
+  const b = document.createElement('div');
+  b.style.cssText = 'position:fixed;inset:0;z-index:20;background:#05080ef5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:20px;text-align:center;font-size:22px';
+  b.textContent = "O'yin boshqa oynada ochildi. Telefonlar o'sha oynaga ulanadi.";
+  const k = document.createElement('button');
+  k.textContent = "Shu oynada o'ynash"; k.style.cssText = 'font-size:20px;padding:14px 22px;background:#1d63ed';
+  k.onclick = () => location.reload();
+  b.append(k); document.body.append(b);
+}
+function net(msg, to) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({to, msg})); }
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=host&room=' + room.code + '&key=' + room.key);
+  ws.onclose = () => { owner.fill(null); if (!replaced) setTimeout(connect, 1500); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'replaced') return takenOver();
+    if (m.t === 'taken') { room = newRoom(); showRoom(); return; }
+    // aloqa uzilib tiklangan bo'lsa, telefon o'z robotini qaytarib oladi
+    if (m.t === 'in' && !owner.includes(m.id) && slotsFor().includes(m.s) && owner[m.s] === null) owner[m.s] = m.id;
+    const at = owner.indexOf(m.id);
+    if (m.t === 'leave') { if (at >= 0) owner[at] = null; }
+    else if (m.t === 'take') {
+      const s = m.slot;
+      if (s === -1) { if (at >= 0) owner[at] = null; net({t:'you', slot:-1}, m.id); }
+      else if (slotsFor().includes(s) && (owner[s] === null || owner[s] === m.id)) {
+        if (at >= 0) owner[at] = null;
+        owner[s] = m.id; input[s] = {y:0,r:0}; net({t:'you', slot:s}, m.id);
+      } else net({t:'you', slot:at}, m.id);
+    } else if (m.t === 'in' && at >= 0) {
+      const n = v => clamp(+v || 0, -1, 1);
+      input[at] = {y:n(m.y), r:n(m.r)};
+    }
+  };
+}
+$('qrBtn').onclick = e => { e.currentTarget.blur(); showQR(); };
+showRoom();
+connect();
+function broadcast() {
+  const h = hud();
+  net({t:'state', score:h.sc, time:h.tm, goal:goalId, mode:document.querySelector('[data-mode].on')?.textContent || '',
+       slots: slotsFor().map(i => ({i, busy: owner[i] !== null}))});
+  $('slots').replaceChildren(...slotsFor().map(i => {
+    const d = document.createElement('div');
+    d.textContent = (i % 2 ? '🔴 ' : '🔵 ') + NAMES[i] + ' — ' + (owner[i] !== null ? '📱 telefon' : '🤖 bo\'sh');
+    return d;
+  }));
+}
+
+/* ---------- menyu va sikl ---------- */
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { start(b.dataset.mode); b.blur(); });
+$('toggle').onclick = e => { $('menu').classList.toggle('hide'); e.currentTarget.blur(); };
+$('cam').onclick = e => { camTop = !camTop; e.target.textContent = '📷 Kamera: ' + (camTop ? 'ustidan' : '3D'); e.target.blur(); };
+$('pause').onclick = e => { paused = !paused; e.target.blur(); };
+$('ball').onclick = e => { if (drill()) { phase = 'play'; drill().reset(); } else if (mode !== 'slalom') resetBall(); e.target.blur(); };
+$('snd').onclick = e => { sound = !sound; e.target.textContent = sound ? "🔊 Ovoz: bor" : "🔇 Ovoz: yo'q"; e.target.blur(); };
+$('size').onchange = e => { [FL, FW] = e.target.value.split(',').map(Number); GW = FW*.345; start(mode); e.target.blur(); };
+$('bots').onchange = e => e.target.blur();
+start('2v2');
+let last = performance.now(), lastFrame = last, lastSend = 0;
+function step(now) {
+  let left = Math.min(.25, (now - last)/1000); last = now;
+  const total = left;
+  while (left > 1e-4) {
+    const dt = Math.min(.033, left); left -= dt;
+    if (!paused) physics(dt);
+    rules(dt);
+  }
+  if (now - lastSend > 200) { lastSend = now; broadcast(); }
+  return total;
+}
+function loop() {
+  const now = lastFrame = performance.now();
+  draw(Math.min(.033, step(now))); hud();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+// Oyna orqada yoki kichraytirilgan bo'lsa brauzer kadrlarni to'xtatadi.
+// Worker taymeri to'xtamaydi, shuning uchun telefonlar o'ynayveradi.
+const tick = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 30)'], {type:'text/javascript'})));
+tick.onmessage = () => { const now = performance.now(); if (now - lastFrame > 120) step(now); };
+</script>
+<script>
+/* ---------- o'yin boshidagi musiqa ---------- */
+(() => {
+  const HOLD = 3, FADE = 6;          // kamida 3 s baland, keyin 6 s ichida sekin o'chadi
+  const au = new Audio(); let has = false, t0 = 0, fadeFrom = 0, timer = 0;
+  const btn = document.createElement('button');
+  const label = () => { btn.textContent = has ? "🎵 Musiqa: tanlangan (almashtirish)" : "🎵 Musiqa tanlash"; };
+  $('snd').after(btn); label();
+  const inp = Object.assign(document.createElement('input'), {type:'file', accept:'audio/*,video/mp4', hidden:true});
+  document.body.append(inp);
+  const db = fn => new Promise((ok, no) => {
+    const o = indexedDB.open('robofutbol', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('fayl');
+    o.onerror = () => no(o.error);
+    o.onsuccess = () => {
+      const tx = o.result.transaction('fayl', 'readwrite'), q = fn(tx.objectStore('fayl'));
+      tx.oncomplete = () => { o.result.close(); ok(q.result); };
+      tx.onerror = () => no(tx.error);
+    };
+  });
+  const load = b => { if (au.src) URL.revokeObjectURL(au.src); au.src = URL.createObjectURL(b); has = true; label(); };
+  db(s => s.get('musiqa')).catch(() => null).then(b => b || fetch('/musiqa.mp3').then(r => r.ok ? r.blob() : null)).then(b => { if (b && !has) load(b); }).catch(() => {});
+  btn.onclick = () => { btn.blur(); inp.click(); };
+  inp.onchange = () => {
+    const f = inp.files[0]; if (!f) return;
+    stop(); load(f); db(s => s.put(f, 'musiqa')).catch(() => {});
+  };
+  function stop() { clearInterval(timer); timer = 0; au.pause(); }
+  function play() {
+    if (!has || !sound) return;
+    stop(); au.currentTime = 0; au.volume = 1; t0 = performance.now(); fadeFrom = 0;
+    au.play().catch(() => {});
+    timer = setInterval(() => {
+      if (!sound) return stop();
+      const now = performance.now();
+      if (!fadeFrom && phase !== 'count' && now - t0 > HOLD*1000) fadeFrom = now;
+      if (fadeFrom) {
+        const k = 1 - (now - fadeFrom)/(FADE*1000);
+        if (k <= 0) return stop();
+        au.volume = k*k;
+      }
+    }, 50);
+  }
+  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', play));
+  window.__musiqa = au;
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Robofutbol pulti</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  html,body{margin:0;height:100%;overflow:hidden;background:#050807;color:#fff;font-family:system-ui,sans-serif;touch-action:none}
+  #pick{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;padding:16px}
+  #pick h1{margin:0;font-size:22px}
+  #slots{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(520px,100%)}
+  .slot{border:0;border-radius:16px;padding:22px 8px;font-size:19px;font-weight:700;color:#fff}
+  .slot.b{background:#1d63ed}.slot.r{background:#e03131}
+  .slot:disabled{opacity:.3}
+  #st{opacity:.7;font-size:14px;text-align:center}
+  #codeForm{display:none;flex-direction:column;gap:10px;width:min(280px,100%)}
+  #codeForm input{font-size:32px;text-align:center;padding:12px;border-radius:14px;border:2px solid #17705a;background:#0b1f1a;color:#fff;user-select:text;-webkit-user-select:text;touch-action:auto}
+  #codeForm input::placeholder{font-size:20px}
+  #codeForm button{font-size:20px;font-weight:700;padding:14px;border:0;border-radius:14px;background:#f59f00;color:#111}
+  #pad{position:fixed;left:50%;top:50%;width:var(--W);height:var(--H);display:none;transform:translate(-50%,-50%) rotate(var(--rot))}
+  #hud{position:absolute;top:10px;left:0;right:0;text-align:center;pointer-events:none}
+  #score{font-size:28px;font-weight:800}
+  #time{font-size:13px;opacity:.75}
+  #me{font-size:13px;margin-top:2px}
+  .zone{position:absolute;border-radius:50%;touch-action:none;width:var(--Z);height:var(--Z);
+        background:radial-gradient(circle,#0b1f1a 0%,#0d3a2e 55%,#17705a 100%);box-shadow:0 0 28px #1fae8740}
+  .zone::after{content:'';position:absolute;background:#ffffff18}
+  #drive::after{left:12%;right:12%;top:50%;height:2px}
+  #turn::after{top:12%;bottom:12%;left:50%;width:2px}
+  .ar{position:absolute;display:flex;align-items:center;justify-content:center;width:34%;height:34%;border-radius:50%;pointer-events:none;transition:background .08s}
+  .ar svg{width:64%;height:64%;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  .ar.on{background:#3ef0bd45}
+  .up{left:33%;top:9%}.down{left:33%;bottom:9%}.left{top:33%;left:7%}.right{top:33%;right:7%}
+  #menu{position:absolute;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center}
+  #menu button{background:#0f1d19;color:#cfe;border:0;border-radius:20px;padding:10px 14px;font-size:12px}
+  #menu #rotBtn{background:#f59f00;color:#111;font-weight:700;font-size:13px}
+  /* yotiq: biri eng chapda, biri eng o'ngda */
+  .land #drive{left:2.5%;bottom:7%}
+  .land #turn{right:2.5%;bottom:7%}
+  .land #menu{bottom:4%}
+  /* tik: chap-o'ng eng tepada, oldi-orqa eng pastda */
+  .port .zone{left:50%;transform:translateX(-50%)}
+  .port #turn{top:3%}
+  .port #drive{bottom:4%}
+  .port #hud{top:39%}
+  .port #menu{top:51%}</style>
+</head>
+<body>
+<div id="pick">
+  <h1>⚽ Robotingni tanla</h1>
+  <form id="codeForm">
+    <input id="codeIn" inputmode="numeric" maxlength="4" placeholder="Xona kodi" autocomplete="off">
+    <button>Kirish</button>
+  </form>
+  <div id="slots"></div>
+  <div id="st">Ulanmoqda…</div>
+</div>
+<div id="pad">
+  <div id="hud"><div id="score">0 : 0</div><div id="time"></div><div id="me"></div></div>
+  <div class="zone" id="drive">
+    <div class="ar up"><svg viewBox="0 0 24 24"><path d="M4 16 12 8l8 8"/></svg></div>
+    <div class="ar down"><svg viewBox="0 0 24 24"><path d="M4 8l8 8 8-8"/></svg></div>
+  </div>
+  <div class="zone" id="turn">
+    <div class="ar left"><svg viewBox="0 0 24 24"><path d="M16 4 8 12l8 8"/></svg></div>
+    <div class="ar right"><svg viewBox="0 0 24 24"><path d="M8 4l8 8-8 8"/></svg></div>
+  </div>
+  <div id="menu">
+    <button id="rotBtn">⟳ Ekranni burish</button>
+    <button id="leave">Robotni almashtirish</button>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = ["Ko'k 1", "Qizil 1", "Ko'k 2", "Qizil 2"];
+let ws, slot = -1, want = /^[0-3]$/.test(new URLSearchParams(location.search).get('s')) ? +new URLSearchParams(location.search).get('s') : -1, state = null, fwd = 0, rot = 0, lastGoal = 0;
+
+let room = new URLSearchParams(location.search).get('r') || '', why = '';
+function askCode(text) {
+  $('codeForm').style.display = 'flex'; $('st').textContent = text;
+  $('slots').replaceChildren(); slotKey = ''; state = null;
+}
+$('codeForm').onsubmit = e => {
+  e.preventDefault();
+  const v = $('codeIn').value.trim();
+  if (!/^\d{4}$/.test(v)) { $('st').textContent = "Kod 4 ta raqam bo'ladi"; return; }
+  location.search = '?r=' + v;
+};
+function connect() {
+  if (!/^\d{4}$/.test(room)) return askCode("Katta ekrandagi 4 xonali kodni yoz");
+  why = '';
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?room=' + room);
+  ws.onopen = () => { $('st').textContent = "Ulandi. Katta ekranni kutyapmiz…"; out({t:'hello'}); if (want >= 0) out({t:'take', slot:want}); };
+  ws.onclose = () => {
+    slot = -1; show();
+    if (why === 'noroom') { askCode(room + " kodli xona topilmadi. Kompyuterda o'yin ochiqmi?"); return void setTimeout(connect, 4000); }
+    $('st').textContent = why === 'full' ? "Xona to'la" : "Aloqa uzildi, qayta ulanmoqda…";
+    setTimeout(connect, 1500);
+  };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'noroom' || m.t === 'full') { why = m.t; return; }
+    if (m.t === 'state') $('codeForm').style.display = 'none';
+    if (m.t === 'you') { slot = m.slot; show(); }
+    if (m.t === 'state') { state = m; render(); }
+  };
+}
+const out = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+function show() {
+  $('pick').style.display = slot < 0 ? 'flex' : 'none';
+  $('pad').style.display = slot < 0 ? 'none' : 'block';
+  if (slot >= 0) { $('me').textContent = "Sen: " + NAMES[slot]; $('me').style.color = slot % 2 ? '#ff8787' : '#74c0fc'; }
+  render();
+}
+let slotKey = '';
+function render() {
+  if (!state) return;
+  if (slot < 0 && want >= 0) {
+    // so'ralgan robot bu rejimda bo'lmasa, birinchi bo'sh robotni oladi
+    const free = state.slots.filter(s => !s.busy), s = free.find(s => s.i === want) || (state.slots.some(s => s.i === want) ? null : free[0]);
+    if (s) out({t:'take', slot:s.i});
+  }
+  $('st').textContent = state.mode;
+  const key = JSON.stringify(state.slots);
+  if (key !== slotKey) {
+    slotKey = key;
+    $('slots').replaceChildren(...state.slots.map(s => {
+      const b = document.createElement('button');
+      b.className = 'slot ' + (s.i % 2 ? 'r' : 'b');
+      b.textContent = NAMES[s.i] + (s.busy ? ' (band)' : '');
+      b.disabled = s.busy;
+      b.onclick = () => { want = s.i; out({t:'take', slot:s.i}); };
+      return b;
+    }));
+  }
+  $('score').textContent = state.score;
+  $('time').textContent = state.time;
+  if (state.goal !== lastGoal) { lastGoal = state.goal; if (navigator.vibrate) navigator.vibrate([120,60,200]); }
+}
+// Telefonda avto-burilish o'chiq bo'lsa ham pultni yotiq qilish uchun: 0, 90 yoki -90 daraja
+let ang = 0;
+try { ang = +localStorage.getItem('pultRot') || 0; } catch (e) {}
+function layout() {
+  const side = ang !== 0, W = side ? innerHeight : innerWidth, H = side ? innerWidth : innerHeight, land = W > H;
+  const p = $('pad');
+  p.style.setProperty('--W', W + 'px'); p.style.setProperty('--H', H + 'px'); p.style.setProperty('--rot', ang + 'deg');
+  p.style.setProperty('--Z', (land ? Math.min(H*.6, W*.31) : Math.min(W*.56, H*.3)) + 'px');
+  p.classList.toggle('land', land); p.classList.toggle('port', !land);
+}
+addEventListener('resize', layout); layout();
+$('rotBtn').onclick = () => {
+  ang = ang === 0 ? 90 : ang === 90 ? -90 : 0;
+  try { localStorage.setItem('pultRot', ang); } catch (e) {}
+  layout();
+};
+// Ilovadagidek tugma-pult: qaysi yarmini bossang, o'sha tomonga
+function pad(el, vertical, neg, pos, set) {
+  let pid = null;
+  const show = v => { el.querySelector(neg).classList.toggle('on', v < 0); el.querySelector(pos).classList.toggle('on', v > 0); set(v); send(); };
+  const read = e => {
+    const r = el.getBoundingClientRect();
+    const sx = (e.clientX - r.left) / r.width - .5, sy = (e.clientY - r.top) / r.height - .5;
+    const x = ang === 90 ? sy : ang === -90 ? -sy : sx, y = ang === 90 ? -sx : ang === -90 ? sx : sy;
+    const d = vertical ? y : x;
+    show(Math.abs(d) < .06 ? 0 : Math.sign(d));
+  };
+  const end = e => { if (e.pointerId !== pid) return; pid = null; show(0); };
+  el.addEventListener('pointerdown', e => { if (pid !== null) return; pid = e.pointerId; el.setPointerCapture(pid); read(e); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === pid) read(e); });
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+pad($('drive'), true, '.up', '.down', v => { fwd = -v; });
+pad($('turn'), false, '.left', '.right', v => { rot = v; });
+$('leave').onclick = () => { want = -1; slot = -1; out({t:'take', slot:-1}); show(); };
+function send() { if (slot >= 0) out({t:'in', s:slot, y:fwd, r:rot}); else out({t:'ping'}); }
+let n = 0;
+setInterval(() => { if (slot >= 0 || n++ % 40 === 0) send(); }, 33);
+connect();
+</script>
+</body>
+</html>
