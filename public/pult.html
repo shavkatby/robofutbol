@@ -54,7 +54,20 @@
   .port #turn{top:3%}
   .port #drive{bottom:4%}
   .port #hud{top:calc(3% + var(--Z) + 2px)}
-  .port #menu{top:calc(3% + var(--Z) + 74px)}</style>
+  .port #menu{top:calc(3% + var(--Z) + 74px)}
+  /* /oyin sahifasi ichida: maydon bilan birga */
+  .emb,.emb body{background:transparent}
+  .emb #pick{background:#050807d9}
+  .emb #hud,.emb #rotBtn{display:none}
+  .emb .zone{opacity:.82}
+  .emb #menu{gap:5px}
+  .emb #menu button{padding:7px 10px}
+  .emb #menu #gears button{width:38px;height:34px;padding:0;font-size:17px}
+  .emb #menu #micBtn{min-width:0}
+  .emb .eport #drive{left:3%;right:auto;bottom:4%;top:auto;transform:none}
+  .emb .eport #turn{right:3%;left:auto;bottom:4%;top:auto;transform:none}
+  .emb .eport #menu{top:6px;bottom:auto}
+  .emb .land #menu{bottom:2%}</style>
 </head>
 <body>
 <div id="pick">
@@ -103,7 +116,7 @@ $('codeForm').onsubmit = e => {
   e.preventDefault();
   const v = $('codeIn').value.trim();
   if (!/^\d{4}$/.test(v)) { $('st').textContent = "Kod 4 ta raqam bo'ladi"; return; }
-  location.search = '?r=' + v;
+  if (EMB) parent.location.search = '?r=' + v; else location.search = '?r=' + v;
 };
 function connect() {
   if (!/^\d{4}$/.test(room)) return askCode("Katta ekrandagi 4 xonali kodni yoz");
@@ -242,6 +255,7 @@ $('scopeBtn').addEventListener('pointerup', () => {
 addEventListener('pointerdown', () => { for (const p of peers.values()) if (p.au.paused && p.au.srcObject) p.au.play().catch(() => {}); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && mic) micOff(); });
 function show() {
+  if (EMB) parent.postMessage({pultSlot: slot}, location.origin);
   $('pick').style.display = slot < 0 ? 'flex' : 'none';
   $('pad').style.display = slot < 0 ? 'none' : 'block';
   if (slot >= 0) { $('me').textContent = "Sen: " + NAMES[slot]; $('me').style.color = slot % 2 ? '#ff8787' : '#74c0fc'; }
@@ -273,12 +287,20 @@ function render() {
   if (state.goal !== lastGoal) { lastGoal = state.goal; if (navigator.vibrate) navigator.vibrate([120,60,200]); }
 }
 // Telefonda avto-burilish o'chiq bo'lsa ham pultni yotiq qilish uchun: 0, 90 yoki -90 daraja
+const EMB = new URLSearchParams(location.search).has('e') && parent !== window;
+if (EMB) document.documentElement.classList.add('emb');
 let ang = 0;
-try { ang = +localStorage.getItem('pultRot') || 0; } catch (e) {}
+try { ang = EMB ? 0 : +localStorage.getItem('pultRot') || 0; } catch (e) {}
 function layout() {
   const side = ang !== 0, W = side ? innerHeight : innerWidth, H = side ? innerWidth : innerHeight, land = W > H;
   const p = $('pad');
   p.style.setProperty('--W', W + 'px'); p.style.setProperty('--H', H + 'px'); p.style.setProperty('--rot', ang + 'deg');
+  if (EMB) {
+    const wide = parent.innerWidth > parent.innerHeight;
+    p.style.setProperty('--Z', (wide ? Math.min(H*.52, W*.25) : Math.min(W*.45, H - 175)) + 'px');
+    p.classList.toggle('land', wide); p.classList.toggle('eport', !wide);
+    return;
+  }
   p.style.setProperty('--Z', (land ? Math.min(H*.6, W*.31) : Math.min(W*.56, H*.3)) + 'px');
   p.classList.toggle('land', land); p.classList.toggle('port', !land);
 }

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Robofutbol: telefonda o'ynash</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#050807;color:#fff;font-family:system-ui,sans-serif}
+  #home{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:safe center;align-items:center;gap:14px;padding:20px;overflow:auto;text-align:center}
+  #home h1{margin:0;font-size:28px}
+  #home p{margin:0;opacity:.7;font-size:14px}
+  .big{width:min(320px,100%);border:0;border-radius:16px;padding:17px;font-size:19px;font-weight:700;color:#fff;background:#1d63ed}
+  #or{opacity:.55;font-size:13px}
+  #form{display:flex;flex-direction:column;gap:10px;width:min(320px,100%)}
+  #form input{font-size:30px;text-align:center;padding:12px;border-radius:14px;border:2px solid #17705a;background:#0b1f1a;color:#fff;min-width:0}
+  #form input::placeholder{font-size:19px}
+  #form button{background:#f59f00;color:#111;width:100%}
+  #err{color:#ff8787;font-size:14px;min-height:18px}
+  #game{position:fixed;inset:0;display:none}
+  iframe{position:absolute;border:0;display:block}
+  #field{left:0;top:0;width:100%;height:100%}
+  #pult{left:0;width:100%;background:transparent}
+  #bar{position:absolute;z-index:5;display:flex;gap:5px;align-items:center}
+  #bar button,#bar select,#bar span{background:#000b;color:#fff;border:1px solid #ffffff26;border-radius:10px;padding:6px 8px;font-size:12px;height:32px}
+  #bar span{display:flex;align-items:center;font-weight:700;color:#69db7c}
+  #bar .on{background:#2f9e44}
+  #qr{position:fixed;inset:0;z-index:10;background:#05080ef2;display:none;flex-direction:column;justify-content:center;align-items:center;gap:14px;padding:16px;text-align:center}
+  #qr canvas{width:min(72vw,56vh,330px);height:auto;image-rendering:pixelated;border-radius:14px}
+  #qr b{font-size:34px;letter-spacing:6px;color:#69db7c}
+  #qr button{border:0;border-radius:14px;padding:12px 20px;font-size:16px;font-weight:700}
+</style>
+</head>
+<body>
+<div id="home">
+  <h1>⚽ Robofutbol</h1>
+  <p>Maydon ham, pult ham telefoningda</p>
+  <button class="big" id="create">➕ Yangi o'yin ochish</button>
+  <div id="or">yoki do'stingning o'yiniga kir</div>
+  <form id="form">
+    <input id="codeIn" inputmode="numeric" maxlength="4" placeholder="Xona kodi" autocomplete="off">
+    <button class="big">Kirish</button>
+  </form>
+  <div id="err"></div>
+</div>
+<div id="game">
+  <iframe id="field" allow="autoplay"></iframe>
+  <iframe id="pult" allow="microphone; autoplay" allowtransparency="true"></iframe>
+  <div id="bar">
+    <button id="exit">✕</button>
+    <span id="code"></span>
+    <button id="invite">👥 Chaqirish</button>
+    <select id="mode">
+      <option value="2v2">2 ga 2</option><option value="1v1">1 ga 1</option><option value="free">Erkin</option>
+    </select>
+    <button id="voice">🎤</button>
+  </div>
+</div>
+<div id="qr">
+  <div>Do'sting skanerlasin yoki kodni yozsin</div>
+  <b id="qrCode"></b>
+  <canvas id="qrCv"></canvas>
+  <div style="display:flex;gap:10px">
+    <button id="share" style="background:#f59f00;color:#111">🔗 Havolani yuborish</button>
+    <button id="qrClose">✕ Yopish</button>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+let code = Q.get('r') || '', hosting = false, slot = -1, started = false;
+const link = () => location.origin + '/oyin?r=' + code;
+function savedCode() {
+  try { return (JSON.parse(sessionStorage.getItem('robofutbolTelXona')) || {}).code || ''; } catch (e) { return ''; }
+}
+function layout() {
+  const wide = innerWidth > innerHeight, p = $('pult'), f = $('field'), b = $('bar');
+  if (slot < 0) { p.style.top = '0'; p.style.height = '100%'; f.style.height = '100%'; }
+  else if (wide) { p.style.top = '0'; p.style.height = '100%'; f.style.height = '100%'; }
+  else {
+    const h = Math.round(Math.min(innerHeight*.42, innerWidth*.82));
+    f.style.height = h + 'px'; p.style.top = h + 'px'; p.style.height = (innerHeight - h) + 'px';
+  }
+  b.style.cssText = wide && slot >= 0 ? 'right:6px;top:6px;flex-direction:column;align-items:stretch'
+    : 'left:0;right:0;justify-content:center;' + (slot >= 0 ? 'top:' + (parseInt(f.style.height) - 36) + 'px' : 'bottom:8px');
+}
+addEventListener('resize', layout);
+function openPult() {
+  if (!$('pult').src) $('pult').src = '/pult?e=1&r=' + code;
+}
+function enter(asHost) {
+  hosting = asHost;
+  $('home').style.display = 'none'; $('game').style.display = 'block';
+  $('mode').style.display = $('voice').style.display = hosting ? '' : 'none';
+  $('field').src = hosting ? '/?telefon=1' : '/?maydon=' + code;
+  $('field').onload = () => {
+    if (hosting) {
+      // kod band chiqsa o'yin o'zi boshqa kod oladi, shuning uchun biroz kutamiz
+      setTimeout(() => {
+        code = $('field').contentWindow.eval('room.code');
+        history.replaceState(null, '', '?r=' + code);
+        $('code').textContent = code; openPult();
+      }, 1200);
+    }
+  };
+  if (!hosting) { $('code').textContent = code; openPult(); }
+  layout();
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+}
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !e.data || typeof e.data.pultSlot !== 'number') return;
+  slot = e.data.pultSlot;
+  $('field').contentWindow.postMessage({mySlot: slot}, location.origin);
+  // o'yin birinchi robot tanlanganda boshidan boshlanadi
+  if (hosting && slot >= 0 && !started) { started = true; $('field').contentWindow.eval('start(mode)'); }
+  layout();
+  setTimeout(() => $('pult').contentWindow.dispatchEvent(new Event('resize')), 60);
+});
+$('create').onclick = () => {
+  try { sessionStorage.removeItem('robofutbolTelXona'); } catch (e) {}
+  enter(true);
+};
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const v = $('codeIn').value.trim();
+  if (!/^\d{4}$/.test(v)) { $('err').textContent = "Kod 4 ta raqam bo'ladi"; return; }
+  location.search = '?r=' + v;
+};
+$('exit').onclick = () => {
+  if (hosting && !confirm("O'yin sening telefoningda ketyapti. Chiqsang, hamma uchun to'xtaydi. Chiqasanmi?")) return;
+  try { sessionStorage.removeItem('robofutbolTelXona'); } catch (e) {}
+  location.href = '/oyin';
+};
+$('invite').onclick = () => {
+  $('qrCode').textContent = code;
+  const fw = $('field').contentWindow, m = fw.eval('qrMatrix')(link()), S = 8, B = 4, cv = $('qrCv');
+  cv.width = cv.height = (m.length + B*2)*S;
+  const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = '#000';
+  m.forEach((row, r) => row.forEach((v, c) => { if (v) x.fillRect((c+B)*S, (r+B)*S, S, S); }));
+  $('qr').style.display = 'flex';
+};
+$('qrClose').onclick = () => { $('qr').style.display = 'none'; };
+$('share').onclick = async () => {
+  try {
+    if (navigator.share) return await navigator.share({title: 'Robofutbol', text: "Robofutbol o'ynaymiz! Xona kodi: " + code, url: link()});
+    await navigator.clipboard.writeText(link()); $('share').textContent = '✓ Nusxalandi';
+  } catch (e) {}
+};
+$('mode').onchange = e => { $('field').contentWindow.eval('start')(e.target.value); e.target.blur(); };
+$('voice').onclick = () => {
+  const fw = $('field').contentWindow;
+  fw.document.getElementById('voiceBtn').click();
+  $('voice').classList.toggle('on', fw.eval('voiceOn'));
+};
+if (/^\d{4}$/.test(code)) enter(code === savedCode());
+</script>
+</body>
+</html>

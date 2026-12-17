@@ -80,6 +80,7 @@
   Xona kodi: <b id="code" style="font-size:30px;letter-spacing:6px;color:#69db7c">····</b>
   <div id="slots"></div>
   <button id="qrBtn" style="margin-top:10px;width:100%;text-align:center;background:#f59f00;color:#111;font-weight:700">▦ QR kodlarni ko'rsatish</button>
+  <button id="qrBtn2" style="margin-top:8px;width:100%;text-align:center;font-weight:700">📱 Telefonda maydon bilan o'ynash (QR)</button>
   <button id="voiceBtn" style="margin-top:8px;width:100%;text-align:center;font-weight:700">🎤 Ovozli suhbat: o'chiq</button>
 </div>
 <div id="qr">
@@ -103,6 +104,10 @@ const GEAR_V = [.6, .9, 1.3, 2.0, 3.2], GEAR_W = [.65, .82, 1, 1.2, 1.45];   // 
 let mode = '2v2', robots = [], ball, cones = [], phase, clock, half, score, paused = false;
 let phaseT = 0, stuckT = 0, stuckP = [0,0], defT = [0,0], goalId = 0, parts = [], shake = 0;
 let tr = {}, camTop = false, sound = true;
+// /oyin sahifasi ichida: VIEW = boshqa joydagi o'yinni ko'rsatadi, PHOST = o'yin shu telefonda ketadi
+const Q = new URLSearchParams(location.search);
+const VIEW = /^\d{4}$/.test(Q.get('maydon') || '') ? Q.get('maydon') : '', PHOST = Q.has('telefon');
+let mySlot = -1, viewers = 0;
 const owner = [null, null, null, null];      // o'rin -> telefon id
 const input = [0,1,2,3].map(() => ({y:0,r:0}));
 const keys = {};
@@ -555,9 +560,10 @@ function setCam() {
   for (const x of [-FL/2-GD, FL/2+GD]) for (const y of [-FW/2, FW/2]) for (const z of [0, .12]) {
     const p = P(x, y, z); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
   }
-  cam.f = Math.min(VW*.93/(x1 - x0), (VH - 120)*.95/(y1 - y0));
+  const top = VIEW || PHOST ? 58 : 120;
+  cam.f = Math.min(VW*(VIEW || PHOST ? .99 : .93)/(x1 - x0), (VH - top)*.95/(y1 - y0));
   cam.ox = VW/2 - (x0 + x1)/2*cam.f + (Math.random() - .5)*shake*9;
-  cam.oy = VH/2 + 40 - (y0 + y1)/2*cam.f + (Math.random() - .5)*shake*9;
+  cam.oy = VH/2 + top/3 - (y0 + y1)/2*cam.f + (Math.random() - .5)*shake*9;
 }
 function P(x, y, z) {
   const depth = cam.D + y*cam.c - z*cam.s, up = y*cam.s + z*cam.c;
@@ -704,6 +710,15 @@ function drawCone(cn) {
   const col = cn.done ? '#37b24d' : '#f76707', a = P(cn.x - .035, cn.y, 0), b = P(cn.x + .035, cn.y, 0), t = P(cn.x, cn.y, .12);
   g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(t[0], t[1]); g.closePath(); g.fillStyle = col; g.fill();
 }
+function drawMe() {
+  const r = mySlot < 0 ? null : robots.find(r => !r.npc && r.slot === mySlot);
+  if (!r) return;
+  const p = P(r.x, r.y, .19 + Math.sin(performance.now()/250)*.015), s = Math.max(9, cam.f*.035/p[2]);
+  g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[0] - s, p[1] - s*1.3); g.lineTo(p[0] + s, p[1] - s*1.3); g.closePath();
+  g.fillStyle = '#ffd43b'; g.strokeStyle = '#000a'; g.lineWidth = 2; g.stroke(); g.fill();
+  g.font = '800 ' + Math.round(s*1.25) + 'px system-ui'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+  g.strokeText('SEN', p[0], p[1] - s*1.45); g.fillText('SEN', p[0], p[1] - s*1.45);
+}
 function draw(dt) {
   shake = Math.max(0, shake - dt*3);
   setCam();
@@ -716,6 +731,7 @@ function draw(dt) {
   cones.forEach(cn => items.push({d:P(cn.x, cn.y, .05)[2], f:() => drawCone(cn)}));
   items.sort((a, b) => b.d - a.d).forEach(i => i.f());
   drawWalls(true);
+  drawMe();
   parts = parts.filter(p => (p.t -= dt) > 0);
   for (const p of parts) {
     p.vz -= 3*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.z = Math.max(0, p.z + p.vz*dt);
@@ -805,12 +821,18 @@ function qrMatrix(text) {
 function newRoom() {
   const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   const r = {code: String(1000 + Math.floor(Math.random()*9000)), key};
-  try { localStorage.setItem('robofutbolXona', JSON.stringify(r)); } catch (e) {}
+  try {
+    if (PHOST) sessionStorage.setItem('robofutbolTelXona', JSON.stringify(r));
+    else localStorage.setItem('robofutbolXona', JSON.stringify(r));
+  } catch (e) {}
   return r;
 }
 let room = null;
-try { room = JSON.parse(localStorage.getItem('robofutbolXona')); } catch (e) {}
-if (!room || !/^\d{4}$/.test(room.code) || !room.key) room = newRoom();
+if (VIEW) room = {code: VIEW};
+else {
+  try { room = JSON.parse(PHOST ? sessionStorage.getItem('robofutbolTelXona') : localStorage.getItem('robofutbolXona')); } catch (e) {}
+  if (!room || !/^\d{4}$/.test(room.code) || !room.key) room = newRoom();
+}
 function showRoom() {
   $('code').textContent = room.code;
   $('url').textContent = location.host + '/pult';
@@ -831,6 +853,20 @@ function showQR() {
   $('qr').style.display = 'flex';
 }
 $('qrClose').onclick = () => { $('qr').style.display = 'none'; };
+function showQR2() {
+  const card = document.createElement('div'); card.className = 'qrCard'; card.style.borderColor = '#f59f00';
+  const url = location.origin + '/oyin?r=' + room.code;
+  const cv = document.createElement('canvas'), m = qrMatrix(url), S = 8, B = 4;
+  cv.width = cv.height = (m.length + B*2)*S;
+  const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = '#000';
+  m.forEach((row, r) => row.forEach((v, c) => { if (v) x.fillRect((c+B)*S, (r+B)*S, S, S); }));
+  const b = document.createElement('b'); b.textContent = "📱 Maydon + pult";
+  const t = document.createElement('small'); t.textContent = url;
+  card.append(b, cv, t);
+  $('qrCards').replaceChildren(card);
+  $('qr').querySelector('h2').textContent = "Skanerlab kiring va bo'sh robotni tanlang";
+  $('qr').style.display = 'flex';
+}
 
 
 /* ---------- telefonlar ---------- */
@@ -860,6 +896,7 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.t === 'replaced') return takenOver();
     if (m.t === 'taken') { room = newRoom(); showRoom(); return; }
+    if (m.t === 'viewers') { viewers = m.n; return; }
     if (m.t === 'talk') { if (voiceOn) talkAt.set(m.id, performance.now()); return; }
     if (m.t === 'leave') talkAt.delete(m.id);
     // aloqa uzilib tiklangan bo'lsa, telefon o'z robotini qaytarib oladi
@@ -879,9 +916,29 @@ function connect() {
     }
   };
 }
-$('qrBtn').onclick = e => { e.currentTarget.blur(); showQR(); };
+$('qrBtn').onclick = e => { e.currentTarget.blur(); $('qr').querySelector('h2').textContent = "Har o'yinchi o'z kodini telefon kamerasi bilan skanerlasin"; showQR(); };
+$('qrBtn2').onclick = e => { e.currentTarget.blur(); showQR2(); };
 showRoom();
-connect();
+if (!VIEW) connect();
+addEventListener('message', e => {
+  if (e.origin === location.origin && e.data && typeof e.data.mySlot === 'number') mySlot = e.data.mySlot;
+});
+if (VIEW || PHOST) {
+  for (const id of ['menu', 'toggle', 'join']) $(id).style.display = 'none';
+  const st = document.createElement('style');
+  st.textContent = '#board{top:4px;min-width:0;padding:3px 12px;border-radius:11px}#score{font-size:22px}#time{font-size:11px}#msg{top:32%}#warn{display:none !important}';
+  document.head.append(st);
+}
+// telefonlardagi maydon uchun: robotlar va to'pning joyi
+let lastSnap = 0;
+function sendSnap(now) {
+  if (!viewers || now - lastSnap < 40) return;
+  lastSnap = now;
+  const k = v => Math.round(v*1000)/1000;
+  net({t:'snap', m:mode, F:[FL, FW], p:phase, pt:k(phaseT), c:k(clock), h:half, s:score, pa:paused, tr, g:goalId,
+       r:robots.map(r => [r.slot, r.team, k(r.x), k(r.y), k(r.a), k(r.vx), k(r.vy), k(r.w), owner[r.slot] !== null && !r.npc ? 1 : 0, r.npc ? 1 : 0]),
+       b:[k(ball.x), k(ball.y), k(ball.vx), k(ball.vy)], cn:cones.map(c => [k(c.x), k(c.y), c.done ? 1 : 0])}, 'view');
+}
 function broadcast() {
   const h = hud();
   net({t:'state', score:h.sc, time:h.tm, goal:goalId, mode:document.querySelector('[data-mode].on')?.textContent || '',
@@ -917,6 +974,7 @@ function step(now) {
     rules(dt);
   }
   if (now - lastSend > 200) { lastSend = now; broadcast(); }
+  sendSnap(now);
   return total;
 }
 function loop() {
@@ -924,11 +982,62 @@ function loop() {
   draw(Math.min(.033, step(now))); hud();
   requestAnimationFrame(loop);
 }
-requestAnimationFrame(loop);
+if (VIEW) viewMode(); else requestAnimationFrame(loop);
 // Oyna orqada yoki kichraytirilgan bo'lsa brauzer kadrlarni to'xtatadi.
 // Worker taymeri to'xtamaydi, shuning uchun telefonlar o'ynayveradi.
-const tick = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 30)'], {type:'text/javascript'})));
+const tick = VIEW ? {} : new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 30)'], {type:'text/javascript'})));
 tick.onmessage = () => { const now = performance.now(); if (now - lastFrame > 120) step(now); };
+function viewMode() {
+  let snap = null, at = 0, seenGoal = null, prev = performance.now();
+  sound = false;
+  function open() {
+    const v = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=view&room=' + VIEW);
+    let gone = false;
+    const iv = setInterval(() => { if (v.readyState === 1) v.send('{"t":"ping"}'); }, 3000);
+    v.onclose = () => { clearInterval(iv); setTimeout(open, gone ? 4000 : 1500); };
+    v.onmessage = e => {
+      const m = JSON.parse(e.data);
+      if (m.t === 'noroom') { gone = true; return; }
+      if (m.t !== 'snap') return;
+      snap = m; at = performance.now();
+      mode = m.m; [FL, FW] = m.F; GW = FW*.345; phase = m.p; phaseT = m.pt; clock = m.c; half = m.h; score = m.s; paused = m.pa; tr = m.tr || {};
+      cones = m.cn.map(c => ({x:c[0], y:c[1], done:!!c[2]}));
+      owner.fill(null);
+      const same = robots.length === m.r.length;
+      robots = m.r.map((q, i) => {
+        const o = same ? robots[i] : {x:q[2], y:q[3], a:q[4], spin:[0,0,0,0]};
+        if (q[8]) owner[q[0]] = 1;
+        return Object.assign(o, {slot:q[0], team:q[1], vx:q[5], vy:q[6], w:q[7], npc:q[9] ? true : null, q});
+      });
+      if (seenGoal !== null && m.g !== seenGoal) {
+        shake = 1;
+        for (let i = 0; i < 70; i++) parts.push({x:m.b[0], y:m.b[1], z:.05, vx:(Math.random()-.5)*1.6, vy:(Math.random()-.5)*1.6, vz:.6+Math.random()*1.5, t:1.2+Math.random(), c:['#ffd43b','#ff6b6b','#69db7c','#4dabf7','#da77f2'][i % 5]});
+      }
+      seenGoal = m.g;
+    };
+  }
+  open();
+  function frame() {
+    const now = performance.now(), dt = Math.min(.05, (now - prev)/1000); prev = now;
+    if (snap) {
+      const lead = Math.min(.12, (now - at)/1000), k = 1 - Math.exp(-dt/.05);
+      for (const r of robots) {
+        const q = r.q, tx = q[2] + r.vx*lead, ty = q[3] + r.vy*lead, ta = q[4] + r.w*lead;
+        if (Math.hypot(tx - r.x, ty - r.y) > .5) { r.x = tx; r.y = ty; r.a = ta; }
+        r.x += (tx - r.x)*k; r.y += (ty - r.y)*k; r.a += Math.atan2(Math.sin(ta - r.a), Math.cos(ta - r.a))*k;
+        const f = Math.cos(r.a)*r.vx + Math.sin(r.a)*r.vy, sd = -Math.sin(r.a)*r.vx + Math.cos(r.a)*r.vy, t = r.w*.13;
+        [f - sd - t, f + sd + t, f + sd - t, f - sd + t].forEach((v, i) => r.spin[i] += v*dt/.029);
+      }
+      const b = snap.b, ox = ball.x, oy = ball.y, tx = b[0] + b[2]*lead, ty = b[1] + b[3]*lead;
+      if (Math.hypot(tx - ox, ty - oy) > .5) { ball.x = tx; ball.y = ty; }
+      else { ball.x += (tx - ox)*k; ball.y += (ty - oy)*k; roll(ball.x - ox, ball.y - oy); }
+      ball.vx = b[2]; ball.vy = b[3];
+      draw(dt); hud();
+    } else $('time').textContent = "O'yin kutilyapti…";
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
 </script>
 <script>
 /* ---------- o'yin boshidagi musiqa ---------- */
