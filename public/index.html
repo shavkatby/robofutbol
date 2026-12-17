@@ -80,6 +80,7 @@
   Xona kodi: <b id="code" style="font-size:30px;letter-spacing:6px;color:#69db7c">····</b>
   <div id="slots"></div>
   <button id="qrBtn" style="margin-top:10px;width:100%;text-align:center;background:#f59f00;color:#111;font-weight:700">▦ QR kodlarni ko'rsatish</button>
+  <button id="voiceBtn" style="margin-top:8px;width:100%;text-align:center;font-weight:700">🎤 Ovozli suhbat: o'chiq</button>
 </div>
 <div id="qr">
   <h2>Har o'yinchi o'z kodini telefon kamerasi bilan skanerlasin</h2>
@@ -98,6 +99,7 @@ const BM = 0.0459, RM = 0.9;        // to'p 45.9 g, robot 900 g
 const HL = 0.112, HW = 0.0905;      // bizning korpus: 224 x 181 mm, old-orqa pona yoysimon
 const PW = 0.087, PD = 0.015, PM = HL - PD;   // pona: yarim eni, yoy chuqurligi, yoy o'rtasi
 const VMAX = 1.3, WMAX = 7;
+const GEAR_V = [.6, .9, 1.3, 2.0, 3.2], GEAR_W = [.65, .82, 1, 1.2, 1.45];   // pultdagi 5 ta tezlik
 let mode = '2v2', robots = [], ball, cones = [], phase, clock, half, score, paused = false;
 let phaseT = 0, stuckT = 0, stuckP = [0,0], defT = [0,0], goalId = 0, parts = [], shake = 0;
 let tr = {}, camTop = false, sound = true;
@@ -319,15 +321,15 @@ const KEYMAP = {
 function control(r, dt) {
   if (r.npc) return r.npc(r);
   const km = KEYMAP[r.slot];
-  let y = 0, rot = 0;
+  let y = 0, rot = 0, g = 2;
   const kd = km && km.some(k => keys[k]);
-  if (owner[r.slot] !== null) ({y, r:rot} = input[r.slot]);
+  if (owner[r.slot] !== null) ({y, r:rot, g = 2} = input[r.slot]);
   else if (kd || (r.slot === 0 && !['1v1','2v2'].includes(mode)) || +$('bots').value === 0) {
     if (km) { y = !!keys[km[0]] - !!keys[km[1]]; rot = !!keys[km[3]] - !!keys[km[2]]; }
     r.human = 1.5;
   } else if (r.human > 0) { r.human -= dt; }
   else return bot(r, dt);
-  return {vx: Math.cos(r.a)*y*VMAX, vy: Math.sin(r.a)*y*VMAX, w: -rot*WMAX*.7};
+  return {vx: Math.cos(r.a)*y*GEAR_V[g], vy: Math.sin(r.a)*y*GEAR_V[g], w: -rot*WMAX*.7*GEAR_W[g]};
 }
 function bot(r, dt) {
   const skill = +$('bots').value, dir = r.team ? -1 : 1, gx = dir*FL/2;
@@ -461,7 +463,7 @@ function physics(dt) {
     r.vx += (u.vx - r.vx)*kv; r.vy += (u.vy - r.vy)*kv; r.w += (u.w - r.w)*kw;
   }
   if (!live) return;
-  const N = 8, h = dt/N;
+  const N = 12, h = dt/N;
   for (let n = 0; n < N; n++) {
     for (const r of robots) { r.x += r.vx*h; r.y += r.vy*h; r.a += r.w*h; }
     const ox = ball.x, oy = ball.y;
@@ -832,7 +834,14 @@ $('qrClose').onclick = () => { $('qr').style.display = 'none'; };
 
 
 /* ---------- telefonlar ---------- */
-let ws, replaced = false;
+let ws, replaced = false, voiceOn = false;
+const talkAt = new Map();   // telefon id -> oxirgi gapirgan vaqti
+$('voiceBtn').onclick = e => {
+  voiceOn = !voiceOn; e.currentTarget.blur();
+  e.currentTarget.textContent = "🎤 Ovozli suhbat: " + (voiceOn ? 'yoqiq' : "o'chiq");
+  e.currentTarget.style.background = voiceOn ? '#2f9e44' : '';
+  broadcast();
+};
 function takenOver() {
   replaced = true; owner.fill(null); paused = true;
   const b = document.createElement('div');
@@ -851,6 +860,8 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.t === 'replaced') return takenOver();
     if (m.t === 'taken') { room = newRoom(); showRoom(); return; }
+    if (m.t === 'talk') { if (voiceOn) talkAt.set(m.id, performance.now()); return; }
+    if (m.t === 'leave') talkAt.delete(m.id);
     // aloqa uzilib tiklangan bo'lsa, telefon o'z robotini qaytarib oladi
     if (m.t === 'in' && !owner.includes(m.id) && slotsFor().includes(m.s) && owner[m.s] === null) owner[m.s] = m.id;
     const at = owner.indexOf(m.id);
@@ -864,7 +875,7 @@ function connect() {
       } else net({t:'you', slot:at}, m.id);
     } else if (m.t === 'in' && at >= 0) {
       const n = v => clamp(+v || 0, -1, 1);
-      input[at] = {y:n(m.y), r:n(m.r)};
+      input[at] = {y:n(m.y), r:n(m.r), g:clamp(Math.round(+m.g) || 3, 1, 5) - 1};
     }
   };
 }
@@ -874,10 +885,14 @@ connect();
 function broadcast() {
   const h = hud();
   net({t:'state', score:h.sc, time:h.tm, goal:goalId, mode:document.querySelector('[data-mode].on')?.textContent || '',
+       voice: voiceOn, peers: owner.flatMap((id, s) => id === null ? [] : [[id, s]]),
        slots: slotsFor().map(i => ({i, busy: owner[i] !== null}))});
   $('slots').replaceChildren(...slotsFor().map(i => {
     const d = document.createElement('div');
     d.textContent = (i % 2 ? '🔴 ' : '🔵 ') + NAMES[i] + ' — ' + (owner[i] !== null ? '📱 telefon' : '🤖 bo\'sh');
+    if (voiceOn && owner[i] !== null && performance.now() - talkAt.get(owner[i]) < 900) {
+      d.textContent += '  🔊 gapiryapti'; d.style.color = '#69db7c';
+    }
     return d;
   }));
 }

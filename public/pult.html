@@ -35,6 +35,16 @@
   #menu{position:absolute;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center}
   #menu button{background:#0f1d19;color:#cfe;border:0;border-radius:20px;padding:10px 14px;font-size:12px}
   #menu #rotBtn{background:#f59f00;color:#111;font-weight:700;font-size:13px}
+  #gears{display:flex;gap:6px}
+  #menu #gears button{width:42px;height:40px;padding:0;border-radius:12px;font-size:19px;font-weight:800;background:#0f1d19;color:#cfe}
+  #menu #gears button.on{background:#3ef0bd;color:#04211a}
+  #menu #gears button:last-child.on{background:#ff4d4d;color:#fff}
+  .row{display:flex;gap:6px}
+  #voice{display:none;flex-direction:column;gap:6px;align-items:center}
+  #menu #micBtn{font-size:14px;font-weight:700;background:#343a40;color:#fff;min-width:150px}
+  #menu #micBtn.on{background:#2f9e44}
+  #vmsg{font-size:11px;color:#ffd43b;max-width:220px;text-align:center}
+  #vmsg:empty{display:none}
   /* yotiq: biri eng chapda, biri eng o'ngda */
   .land #drive{left:2.5%;bottom:7%}
   .land #turn{right:2.5%;bottom:7%}
@@ -43,8 +53,8 @@
   .port .zone{left:50%;transform:translateX(-50%)}
   .port #turn{top:3%}
   .port #drive{bottom:4%}
-  .port #hud{top:39%}
-  .port #menu{top:51%}</style>
+  .port #hud{top:calc(3% + var(--Z) + 2px)}
+  .port #menu{top:calc(3% + var(--Z) + 74px)}</style>
 </head>
 <body>
 <div id="pick">
@@ -67,8 +77,16 @@
     <div class="ar right"><svg viewBox="0 0 24 24"><path d="M8 4l8 8-8 8"/></svg></div>
   </div>
   <div id="menu">
+    <div id="gears"></div>
+    <div id="voice">
+      <button id="micBtn">🎤 Mikrofon: o'chiq</button>
+      <button id="scopeBtn">👥 Faqat sherigimga</button>
+      <div id="vmsg"></div>
+    </div>
+    <div class="row">
     <button id="rotBtn">⟳ Ekranni burish</button>
     <button id="leave">Robotni almashtirish</button>
+    </div>
   </div>
 </div>
 <script>
@@ -101,12 +119,128 @@ function connect() {
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.t === 'noroom' || m.t === 'full') { why = m.t; return; }
+    if (m.t === 'id') { myId = m.id; return; }
+    if (m.t === 'rtc') return onRtc(m.from, m.d);
     if (m.t === 'state') $('codeForm').style.display = 'none';
     if (m.t === 'you') { slot = m.slot; show(); }
     if (m.t === 'state') { state = m; render(); }
   };
 }
 const out = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+
+/* ---------- ovozli suhbat (WebRTC, telefondan telefonga) ---------- */
+let myId = 0, mic = null, micBusy = false, toAll = false, meter = null;
+const peers = new Map();   // id -> {pc, c, tx, au, slot, born, q}
+const ICE = {iceServers: [{urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}]};
+const voiceReady = () => slot >= 0 && state && state.voice && ws && ws.readyState === 1;
+function drop(id) {
+  const p = peers.get(id); if (!p) return;
+  peers.delete(id); p.pc.close(); p.au.remove();
+}
+function makePeer(id, c) {
+  drop(id);
+  const pc = new RTCPeerConnection(ICE), au = document.createElement('audio');
+  au.autoplay = true; au.setAttribute('playsinline', ''); document.body.append(au);
+  const p = {pc, c, tx: null, au, slot: -1, born: Date.now(), q: Promise.resolve()};
+  peers.set(id, p);
+  pc.onicecandidate = e => { if (e.candidate && peers.get(id) === p) out({t:'rtc', to:id, d:{c, ice:e.candidate}}); };
+  pc.ontrack = e => { au.srcObject = new MediaStream([e.track]); au.play().catch(() => {}); };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && peers.get(id) === p) drop(id); };
+  return p;
+}
+function onRtc(from, d) {
+  if (!voiceReady() || !d) return;
+  let p = peers.get(from);
+  if (d.sdp && d.sdp.type === 'offer') p = makePeer(from, d.c);
+  if (!p || p.c !== d.c) return;
+  p.q = p.q.then(async () => {
+    if (d.ice) return p.pc.addIceCandidate(d.ice);
+    await p.pc.setRemoteDescription(d.sdp);
+    if (d.sdp.type !== 'offer') return;
+    p.tx = p.pc.getTransceivers()[0];
+    p.tx.direction = 'sendrecv';
+    await p.pc.setLocalDescription();
+    out({t:'rtc', to:from, d:{c:p.c, sdp:p.pc.localDescription}});
+    gate();
+  }).catch(() => {});
+}
+// kimga eshitiladi: faqat sherikka yoki hammaga
+function gate() {
+  const track = mic ? mic.getAudioTracks()[0] : null;
+  for (const p of peers.values()) {
+    if (!p.tx) continue;
+    const t = track && p.slot >= 0 && (toAll || p.slot % 2 === slot % 2) ? track : null;
+    if (p.tx.sender.track !== t) p.tx.sender.replaceTrack(t).catch(() => {});
+  }
+}
+function micOff() {
+  if (mic) mic.getTracks().forEach(t => t.stop());
+  if (meter) { clearInterval(meter.iv); meter.ctx.close(); }
+  mic = null; meter = null;
+  $('micBtn').classList.remove('on'); $('micBtn').textContent = "🎤 Mikrofon: o'chiq";
+  gate();
+}
+async function micOn() {
+  if (micBusy) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('vmsg').textContent = "Bu brauzerda mikrofon yo'q. Chrome yoki Safari da oching"; return; }
+  micBusy = true;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    if (!voiceReady()) { s.getTracks().forEach(t => t.stop()); return; }
+    mic = s;
+    $('vmsg').textContent = '';
+    $('micBtn').classList.add('on'); $('micBtn').textContent = "🎤 Mikrofon: yoqiq";
+    gate();
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser();
+      an.fftSize = 512; ctx.createMediaStreamSource(s).connect(an); ctx.resume();
+      const buf = new Uint8Array(512);
+      meter = {ctx, iv: setInterval(() => {
+        an.getByteTimeDomainData(buf);
+        let sum = 0; for (const v of buf) sum += (v - 128) * (v - 128);
+        if (Math.sqrt(sum / 512) > 5) out({t:'talk'});
+      }, 300)};
+    } catch (e) {}
+  } catch (e) {
+    $('vmsg').textContent = "Mikrofonga ruxsat berilmadi. Brauzer so'raganda «Ruxsat» ni bos";
+  } finally { micBusy = false; }
+}
+function voiceTick() {
+  const on = voiceReady();
+  $('voice').style.display = on ? 'flex' : 'none';
+  if (!on) {
+    if (mic) micOff();
+    for (const id of [...peers.keys()]) drop(id);
+    return;
+  }
+  const list = new Map((state.peers || []).filter(([id]) => id !== myId));
+  for (const [id, p] of peers) {
+    if (!list.has(id) || (p.pc.connectionState !== 'connected' && Date.now() - p.born > 15000)) drop(id);
+  }
+  for (const [id, s] of list) {
+    let p = peers.get(id);
+    if (!p && myId < id) {
+      p = makePeer(id, Math.random().toString(36).slice(2));
+      p.tx = p.pc.addTransceiver('audio', {direction: 'sendrecv'});
+      p.q = p.q.then(async () => {
+        await p.pc.setLocalDescription();
+        out({t:'rtc', to:id, d:{c:p.c, sdp:p.pc.localDescription}});
+      }).catch(() => {});
+    }
+    if (p) p.slot = s;
+  }
+  gate();
+}
+setInterval(voiceTick, 500);
+// pointerup: bir barmoq robotni haydab turganda ham tugma ishlaydi
+$('micBtn').addEventListener('pointerup', () => { mic ? micOff() : micOn(); });
+$('scopeBtn').addEventListener('pointerup', () => {
+  toAll = !toAll;
+  $('scopeBtn').textContent = toAll ? '📢 Hammaga' : '👥 Faqat sherigimga';
+  gate();
+});
+addEventListener('pointerdown', () => { for (const p of peers.values()) if (p.au.paused && p.au.srcObject) p.au.play().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && mic) micOff(); });
 function show() {
   $('pick').style.display = slot < 0 ? 'flex' : 'none';
   $('pad').style.display = slot < 0 ? 'none' : 'block';
@@ -173,7 +307,21 @@ function pad(el, vertical, neg, pos, set) {
 pad($('drive'), true, '.up', '.down', v => { fwd = -v; });
 pad($('turn'), false, '.left', '.right', v => { rot = v; });
 $('leave').onclick = () => { want = -1; slot = -1; out({t:'take', slot:-1}); show(); };
-function send() { if (slot >= 0) out({t:'in', s:slot, y:fwd, r:rot}); else out({t:'ping'}); }
+// 5 ta tezlik: bir bosilsa, robot shu tezlikda yuraveradi
+let gear = 3;
+try { gear = Math.min(5, Math.max(1, +localStorage.getItem('pultTezlik') || 3)); } catch (e) {}
+function showGear() { [...$('gears').children].forEach((b, i) => b.classList.toggle('on', i + 1 === gear)); }
+for (let i = 1; i <= 5; i++) {
+  const b = document.createElement('button');
+  b.textContent = i;
+  b.addEventListener('pointerup', () => {
+    gear = i; showGear(); send();
+    try { localStorage.setItem('pultTezlik', i); } catch (e) {}
+  });
+  $('gears').append(b);
+}
+showGear();
+function send() { if (slot >= 0) out({t:'in', s:slot, y:fwd, r:rot, g:gear}); else out({t:'ping'}); }
 let n = 0;
 setInterval(() => { if (slot >= 0 || n++ % 40 === 0) send(); }, 33);
 connect();
