@@ -1076,28 +1076,17 @@ function viewMode() {
     const f = inp.files[0]; if (!f) return;
     stop(); load(f); db(s => s.put(f, 'musiqa')).catch(() => {});
   };
-  function stop() { clearInterval(timer); timer = 0; au.pause(); }
+  au.loop = true;                    // oxirigacha chaladi, keyin yana boshidan
+  function stop() { au.pause(); }
   function play() {
-    if (!has || !on) return;
-    stop(); au.currentTime = 0; au.volume = 1; t0 = performance.now(); fadeFrom = 0;
+    if (!has || !on || !au.paused) return;
     au.play().catch(() => {});
-    timer = setInterval(() => {
-      if (!on) return stop();
-      const now = performance.now();
-      if (!fadeFrom && phase !== 'count' && now - t0 > HOLD*1000) fadeFrom = now;
-      if (fadeFrom) {
-        const k = 1 - (now - fadeFrom)/(FADE*1000);
-        if (k <= 0) return stop();
-        au.volume = k*k;
-      }
-    }, 50);
-  }
-  const startGame = start;
+  }  const startGame = start;
   start = function (m) { startGame(m); play(); };      // har safar o'yin boshlanganda
   // brauzer birinchi bosishgacha ovoz chiqarmaydi
   const first = e => {
     removeEventListener('pointerdown', first);
-    if (!timer && !e.target.closest('#musBtn') && (phase === 'count' || phase === 'play')) play();
+    if (!e.target.closest('#musBtn') && (phase === 'count' || phase === 'play')) play();
   };
   addEventListener('pointerdown', first);
   window.__musiqa = au;

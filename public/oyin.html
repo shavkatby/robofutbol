@@ -94,19 +94,13 @@ function loadMusic() {
     .then(b => { au.src = URL.createObjectURL(b); }).catch(() => { musReady = null; });
   return musReady;
 }
-function musStop() { clearInterval(musTimer); musTimer = 0; au.pause(); }
+au.loop = true;   // oxirigacha chaladi, keyin yana boshidan
+function musStop() { au.pause(); }
 async function musPlay() {
   if (!musOn) return;
   await loadMusic();
-  if (!musOn || !au.src) return;
-  musStop(); au.currentTime = 0; au.volume = 1;
-  const t0 = performance.now();
+  if (!musOn || !au.src || !au.paused) return;
   au.play().catch(() => {});
-  musTimer = setInterval(() => {
-    const k = 1 - (performance.now() - t0 - 3000)/6000;
-    if (k <= 0) return musStop();
-    au.volume = Math.min(1, k*k);
-  }, 50);
 }
 function musLabel() { $('music').textContent = musOn ? '🎵' : '🔇'; $('music').classList.toggle('on', musOn); }
 musLabel();
