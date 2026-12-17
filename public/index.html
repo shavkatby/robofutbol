@@ -128,6 +128,94 @@ function beep(f, d, type = 'triangle', vol = .08) {
   } catch (e) {}
 }
 
+/* ---------- urilishlar, izlar, ovozlar ---------- */
+let marks = [], flashes = [], nets = [], events = [], evId = 0;
+const vibAt = [0,0,0,0];
+function clack(kind, k) {
+  if (!sound) return;
+  try {
+    ac = ac || new AudioContext();
+    if (ac.state !== 'running') { ac.resume(); return; }
+    const d = kind === 'ball' || kind === 'bwall' ? .05 : kind === 'net' ? .28 : .13;
+    const n = Math.round(ac.sampleRate*d), b = ac.createBuffer(1, n, ac.sampleRate), a = b.getChannelData(0);
+    for (let i = 0; i < n; i++) a[i] = (Math.random()*2 - 1)*Math.pow(1 - i/n, 4);
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), gn = ac.createGain();
+    f.type = 'bandpass'; f.Q.value = kind === 'net' ? .7 : 2.5;
+    f.frequency.value = {ball:3200, bwall:2100, net:900}[kind] || 700;
+    gn.gain.value = .12 + .5*k;
+    src.buffer = b; src.connect(f); f.connect(gn); gn.connect(ac.destination); src.start();
+  } catch (e) {}
+}
+function showFx(kind, x, y, k) {
+  clack(kind, k);
+  if (kind === 'net') { nets.push({d: Math.sign(x), y, k, t: 0}); return; }
+  const hard = kind === 'robot' || kind === 'wall';
+  if (hard) shake = Math.max(shake, .15 + .65*k);
+  if (!hard && k < .3) return;
+  flashes.push({x, y, k, t: 0});
+  const cols = hard ? ['#fff3bf','#ffd43b','#ffa94d'] : ['#ffffff','#d3f9d8'];
+  for (let i = Math.round(5 + k*(hard ? 26 : 10)); i > 0; i--) {
+    const a = Math.random()*6.283, v = (.25 + Math.random())*(.5 + k);
+    parts.push({x, y, z: .03, vx: Math.cos(a)*v, vy: Math.sin(a)*v, vz: .25 + Math.random()*.9, t: .25 + Math.random()*.45, sz: 2 + Math.random()*2.5, c: cols[i % cols.length]});
+  }
+}
+function hit(kind, x, y, speed, who) {
+  const k = clamp(speed/(kind === 'ball' || kind === 'bwall' || kind === 'net' ? 3 : 2), 0, 1);
+  showFx(kind, x, y, k);
+  const now = performance.now();
+  events.push([++evId, kind, Math.round(x*1000)/1000, Math.round(y*1000)/1000, Math.round(k*100)/100, now]);
+  while (events.length > 24 || events.length && now - events[0][5] > 400) events.shift();
+  for (const r of who || []) {
+    if (r.npc || owner[r.slot] === null || now - vibAt[r.slot] < (kind === 'ball' ? 260 : 140)) continue;
+    vibAt[r.slot] = now;
+    net({t:'hit', k: Math.round(k*100)/100, b: kind === 'ball' ? 1 : 0}, owner[r.slot]);
+  }
+}
+// korpus tebranishi va g'ildirak izlari (katta ekranda ham, telefondagi maydonda ham)
+function animate(dt) {
+  if (dt <= 0) return;
+  marks = marks.filter(m => (m.t -= dt) > 0);
+  if (marks.length > 500) marks.splice(0, marks.length - 500);
+  flashes = flashes.filter(f => (f.t += dt) < .3);
+  nets = nets.filter(q => (q.t += dt) < 1.4);
+  if (paused) return;
+  for (const r of robots) {
+    if (r.pit === undefined) Object.assign(r, {pit:0, rol:0, pv:0, rv:0, ax:0, ay:0, ox:r.vx, oy:r.vy, tread:null});
+    const k = 1 - Math.exp(-dt/.05);
+    r.ax += (clamp((r.vx - r.ox)/dt, -25, 25) - r.ax)*k; r.ay += (clamp((r.vy - r.oy)/dt, -25, 25) - r.ay)*k;
+    r.ox = r.vx; r.oy = r.vy;
+    const c = Math.cos(r.a), s = Math.sin(r.a), af = c*r.ax + s*r.ay, as = -s*r.ax + c*r.ay;
+    const n = Math.ceil(dt/.008), h = dt/n, tp = clamp(af*.011, -.13, .13), tq = clamp(as*.011, -.13, .13);
+    for (let i = 0; i < n; i++) {
+      r.pv += ((tp - r.pit)*380 - r.pv*11)*h; r.pit += r.pv*h;
+      r.rv += ((tq - r.rol)*380 - r.rv*11)*h; r.rol += r.rv*h;
+    }
+    const slip = Math.abs(-s*r.vx + c*r.vy), skid = slip > .28 || Math.abs(af) > 5.5;
+    const tread = [.075, -.075].map(w => [r.x - c*.052 - s*w, r.y - s*.052 + c*w]);
+    if (skid && r.tread) tread.forEach((p, i) => {
+      if (Math.hypot(p[0] - r.tread[i][0], p[1] - r.tread[i][1]) < .25) marks.push({a: r.tread[i], b: p, t: 3.5});
+      if (Math.random() < dt*25) parts.push({x: p[0], y: p[1], z: .01, vx: (Math.random() - .5)*.35, vy: (Math.random() - .5)*.35, vz: .2 + Math.random()*.35, t: .35 + Math.random()*.3, sz: 3, c: '#b2c9a0'});
+    });
+    r.tread = tread;
+  }
+}
+function drawMarks() {
+  g.lineCap = 'round';
+  for (const m of marks) line3([m.a[0], m.a[1], 0], [m.b[0], m.b[1], 0], 'rgba(5,25,10,' + (.38*Math.min(1, m.t/1.5)) + ')', 3);
+  g.lineCap = 'butt';
+}
+function drawFlashes() {
+  for (const f of flashes) {
+    const u = f.t/.3;
+    poly(ring(f.x, f.y, .03 + u*(.09 + .13*f.k), .02, 28), null, 'rgba(255,240,180,' + (.8*(1 - u)) + ')', 1 + 3*(1 - u));
+  }
+}
+function netBulge(d, y) {
+  let b = 0;
+  for (const q of nets) if (q.d === d) b += (.02 + .065*q.k)*Math.exp(-q.t*3.2)*Math.cos(q.t*17)*Math.exp(-(((y - q.y)/.1)**2));
+  return b;
+}
+
 /* ---------- o'yin holati ---------- */
 function makeRobot(slot, x, y, a) {
   return {slot, team: slot % 2, x, y, a, vx:0, vy:0, w:0, spin:[0,0,0,0], home:[x,y,a], botStuck:0};
@@ -140,7 +228,7 @@ function kickoff() {
   resetBall();
 }
 function resetBall(x = 0, y = 0) {
-  ball = {x, y, vx:0, vy:0, R:[1,0,0, 0,1,0, 0,0,1]};
+  ball = {x, y, z:0, vz:0, vx:0, vy:0, R:[1,0,0, 0,1,0, 0,0,1]};
   stuckT = 0; stuckP = [x, y];
 }
 function start(m) {
@@ -335,7 +423,7 @@ function control(r, dt) {
     r.human = 1.5;
   } else if (r.human > 0) { r.human -= dt; }
   else return bot(r, dt);
-  return {vx: Math.cos(r.a)*y*GEAR_V[g], vy: Math.sin(r.a)*y*GEAR_V[g], w: -rot*WMAX*.7*GEAR_W[g]};
+  return {f: y*GEAR_V[g], w: -rot*WMAX*.7*GEAR_W[g]};
 }
 function bot(r, dt) {
   const skill = +$('bots').value, dir = r.team ? -1 : 1, gx = dir*FL/2;
@@ -379,12 +467,16 @@ function corners(r) {
   return [[HL,HW],[HL,-HW],[-HL,-HW],[-HL,HW]].map(([l,w]) => [r.x + c*l - s*w, r.y + s*l + c*w]);
 }
 function robotWalls(r) {
+  let sp = 0, hx = 0, hy = 0;
+  const bang = (v, px, py) => { if (v > sp) { sp = v; hx = px; hy = py; } return v > .45 ? -v*.18 : 0; };
   for (const [px, py] of corners(r)) {
-    if (px > FL/2) { r.x -= px - FL/2; if (r.vx > 0) r.vx = 0; }
-    if (px < -FL/2) { r.x -= px + FL/2; if (r.vx < 0) r.vx = 0; }
-    if (py > FW/2) { r.y -= py - FW/2; if (r.vy > 0) r.vy = 0; }
-    if (py < -FW/2) { r.y -= py + FW/2; if (r.vy < 0) r.vy = 0; }
+    if (px > FL/2) { r.x -= px - FL/2; if (r.vx > 0) r.vx = bang(r.vx, FL/2, py); }
+    if (px < -FL/2) { r.x -= px + FL/2; if (r.vx < 0) r.vx = -bang(-r.vx, -FL/2, py); }
+    if (py > FW/2) { r.y -= py - FW/2; if (r.vy > 0) r.vy = bang(r.vy, px, FW/2); }
+    if (py < -FW/2) { r.y -= py + FW/2; if (r.vy < 0) r.vy = -bang(-r.vy, px, -FW/2); }
   }
+  const now = performance.now();
+  if (sp > .45 && now - (r.wallAt || 0) > 280) { r.wallAt = now; r.stun = Math.max(r.stun || 0, Math.min(.2, sp*.08)); hit('wall', hx, hy, sp, [r]); }
 }
 function robotRobot(A, B) {
   const ca = corners(A), cb = corners(B);
@@ -398,14 +490,27 @@ function robotRobot(A, B) {
   }
   if ((B.x - A.x)*nx + (B.y - A.y)*ny < 0) { nx = -nx; ny = -ny; }
   A.x -= nx*best/2; A.y -= ny*best/2; B.x += nx*best/2; B.y += ny*best/2;
-  const rv = (B.vx - A.vx)*nx + (B.vy - A.vy)*ny;
+  const inside = (p, r) => { const c = Math.cos(r.a), s = Math.sin(r.a), dx = p[0] - r.x, dy = p[1] - r.y; return Math.abs(c*dx + s*dy) < HL + .012 && Math.abs(-s*dx + c*dy) < HW + .012; };
+  const pts = [...corners(A).filter(p => inside(p, B)), ...corners(B).filter(p => inside(p, A))];
+  let px = (A.x + B.x)/2, py = (A.y + B.y)/2;
+  if (pts.length) { px = pts.reduce((t, p) => t + p[0], 0)/pts.length; py = pts.reduce((t, p) => t + p[1], 0)/pts.length; }
+  const ax = px - A.x, ay = py - A.y, bx = px - B.x, by = py - B.y;
+  const rv = (B.vx - B.w*by - A.vx + A.w*ay)*nx + (B.vy + B.w*bx - A.vy - A.w*ax)*ny;
   if (rv < 0) {
-    const j = -rv*.6;
-    A.vx -= nx*j; A.vy -= ny*j; B.vx += nx*j; B.vy += ny*j;
-    if (rv < -.7) { shake = Math.max(shake, .3); beep(120, .08, 'sawtooth', .04); }
+    const I = RM*(HL*HL + HW*HW)/3, ca2 = ax*ny - ay*nx, cb2 = bx*ny - by*nx;
+    const j = -(1 + .25)*rv/(2/RM + (ca2*ca2 + cb2*cb2)/I);
+    A.vx -= nx*j/RM; A.vy -= ny*j/RM; B.vx += nx*j/RM; B.vy += ny*j/RM;
+    A.w = clamp(A.w - ca2*j/I, -16, 16); B.w = clamp(B.w + cb2*j/I, -16, 16);
+    const now = performance.now();
+    if (rv < -.35 && now - Math.max(A.bumpAt || 0, B.bumpAt || 0) > 220) {
+      A.bumpAt = B.bumpAt = now;
+      A.stun = Math.max(A.stun || 0, Math.min(.25, -rv*.09)); B.stun = Math.max(B.stun || 0, Math.min(.25, -rv*.09));
+      hit('robot', px, py, -rv, [A, B]);
+    }
   }
 }
 function ballRobot(r) {
+  if (ball.z > .062) return;
   const c = Math.cos(r.a), s = Math.sin(r.a), dx = ball.x - r.x, dy = ball.y - r.y;
   const l = c*dx + s*dy, w = -s*dx + c*dy;
   let nl, nw, pen;
@@ -433,7 +538,8 @@ function ballRobot(r) {
   if (rv < 0) {
     const j = -(1 + .42)*rv/im;
     ball.vx += nx*j/BM; ball.vy += ny*j/BM; r.vx -= nx*j/RM; r.vy -= ny*j/RM;
-    if (rv < -.5) beep(900, .05, 'sine', .05);
+    if (rv < -.5) hit('ball', ball.x - nx*BR, ball.y - ny*BR, -rv, -rv > .8 ? [r] : null);
+    if (rv < -1.1 && ball.z < .005) ball.vz = Math.min(.95, -rv*.28);      // qattiq zarbada to'p sakraydi
   }
 }
 function ballWalls() {
@@ -441,15 +547,15 @@ function ballWalls() {
   if (Math.abs(ball.x) > FL/2 - BR) {
     if (inMouth || Math.abs(ball.x) > FL/2 + BR) {
       const back = FL/2 + GD - BR;
-      if (Math.abs(ball.x) > back) { ball.x = Math.sign(ball.x)*back; ball.vx *= -.1; ball.vy *= .5; }
+      if (Math.abs(ball.x) > back) { if (Math.abs(ball.vx) > .2) hit('net', ball.x, ball.y, Math.abs(ball.vx)); ball.x = Math.sign(ball.x)*back; ball.vx *= -.1; ball.vy *= .5; }
       if (Math.abs(ball.x) > FL/2 && Math.abs(ball.y) > GW/2 - BR) { ball.y = Math.sign(ball.y)*(GW/2 - BR); ball.vy *= -.2; }
     } else {
-      if (Math.abs(ball.vx) > .5) beep(500, .05, 'sine', .04);
+      if (Math.abs(ball.vx) > .5) hit('bwall', ball.x, ball.y, Math.abs(ball.vx));
       ball.x = Math.sign(ball.x)*(FL/2 - BR); ball.vx *= -e;
     }
   }
   if (Math.abs(ball.y) > FW/2 - BR) {
-    if (Math.abs(ball.vy) > .5) beep(500, .05, 'sine', .04);
+    if (Math.abs(ball.vy) > .5) hit('bwall', ball.x, ball.y, Math.abs(ball.vy));
     ball.y = Math.sign(ball.y)*(FW/2 - BR); ball.vy *= -e;
   }
 }
@@ -465,8 +571,20 @@ function physics(dt) {
   for (const r of robots) {
     let u = phase === 'play' ? control(r, dt) : null;
     u = u || {vx:0, vy:0, w:0};
-    const kv = 1 - Math.exp(-dt/.11), kw = 1 - Math.exp(-dt/.07);
-    r.vx += (u.vx - r.vx)*kv; r.vy += (u.vy - r.vy)*kv; r.w += (u.w - r.w)*kw;
+    r.stun = Math.max(0, (r.stun || 0) - dt);
+    const grip = 1 - Math.min(.85, r.stun*4);       // qattiq zarbadan keyin robot bir zum bo'ysunmaydi
+    if (u.f !== undefined) {
+      const c = Math.cos(r.a), s = Math.sin(r.a);
+      let f = c*r.vx + s*r.vy, sd = -s*r.vx + c*r.vy;
+      const cap = (Math.abs(u.f) < Math.abs(f) || u.f*f < 0 ? 11 : 7.5)*dt;
+      f += clamp((u.f - f)*(1 - Math.exp(-dt/.085)), -cap, cap)*grip;
+      sd -= clamp(sd*(1 - Math.exp(-dt/.035)), -9*dt, 9*dt);   // tez burilsa yoniga sirpanadi
+      r.vx = c*f - s*sd; r.vy = s*f + c*sd;
+    } else {
+      const kv = (1 - Math.exp(-dt/.11))*grip;
+      r.vx += (u.vx - r.vx)*kv; r.vy += (u.vy - r.vy)*kv;
+    }
+    r.w += (u.w - r.w)*(1 - Math.exp(-dt/.07))*grip;
   }
   if (!live) return;
   const N = 12, h = dt/N;
@@ -474,11 +592,15 @@ function physics(dt) {
     for (const r of robots) { r.x += r.vx*h; r.y += r.vy*h; r.a += r.w*h; }
     const ox = ball.x, oy = ball.y;
     ball.x += ball.vx*h; ball.y += ball.vy*h;
+    if (ball.z > 0 || ball.vz > 0) {
+      ball.vz -= 9.81*h; ball.z += ball.vz*h;
+      if (ball.z <= 0) { ball.z = 0; ball.vz = ball.vz < -.35 ? -ball.vz*.45 : 0; ball.vx *= .97; ball.vy *= .97; }
+    }
     // devor tagidagi qiya bort: to'p chetda qolib ketmay, maydonga dumalab tushadi
     if (Math.abs(ball.y) > FW/2 - .09) ball.vy -= Math.sign(ball.y)*.75*h;
     if (Math.abs(ball.x) > FL/2 - .09 && Math.abs(ball.y) > GW/2) ball.vx -= Math.sign(ball.x)*.75*h;
     const v = Math.hypot(ball.vx, ball.vy);
-    if (v > 0) { const nv = Math.max(0, v - (.28 + .22*v)*h); ball.vx *= nv/v; ball.vy *= nv/v; }
+    if (v > 0) { const nv = Math.max(0, v - ((ball.z > .003 ? .04 : .28) + .22*v)*h); ball.vx *= nv/v; ball.vy *= nv/v; }
     for (let i = 0; i < robots.length; i++) for (let j = i+1; j < robots.length; j++) robotRobot(robots[i], robots[j]);
     if (mode !== 'slalom' && !drill()?.noBall) for (const r of robots) ballRobot(r);
     for (const r of robots) robotWalls(r);
@@ -595,7 +717,8 @@ function drawField() {
   for (const d of [-1, 1]) {
     poly([[d*L,-GW/2,0],[d*(L+GD),-GW/2,0],[d*(L+GD),GW/2,0],[d*L,GW/2,0]], d < 0 ? '#1d63ed55' : '#e0313155');
     const col = d < 0 ? '#74c0fc' : '#ff8787', H = .11;
-    for (let i = 0; i <= 8; i++) { const y = -GW/2 + i*GW/8; line3([d*(L+GD),y,0], [d*(L+GD),y,H], '#ffffff40', 1); line3([d*(L+GD),y,H], [d*L,y,H], '#ffffff30', 1); }
+    for (let i = 0; i <= 8; i++) { const y = -GW/2 + i*GW/8, x = d*(L + GD + netBulge(d, y)); line3([d*(L+GD),y,0], [x,y,H*.4], '#ffffff40', 1); line3([x,y,H*.4], [d*(L+GD),y,H], '#ffffff40', 1); line3([d*(L+GD),y,H], [d*L,y,H], '#ffffff30', 1); }
+    for (let i = 0; i < 8; i++) { const y = -GW/2 + i*GW/8, z = y + GW/8; line3([d*(L+GD+netBulge(d,y)),y,H*.4], [d*(L+GD+netBulge(d,z)),z,H*.4], '#ffffff38', 1); }
     for (const y of [-GW/2, GW/2]) { line3([d*L,y,0], [d*L,y,H], col, 4); line3([d*L,y,H], [d*(L+GD),y,H], col, 2); }
     line3([d*L,-GW/2,H], [d*L,GW/2,H], col, 4);
   }
@@ -612,8 +735,11 @@ function drawWalls(front) {
 function shade(rgb, k, a = 1) { return 'rgba(' + rgb.map(v => Math.round(clamp(v*k, 0, 255))).join(',') + ',' + a + ')'; }
 function drawRobot(r) {
   const c = Math.cos(r.a), s = Math.sin(r.a);
-  const T = (l, w, z) => [r.x + c*l - s*w, r.y + s*l + c*w, z];
-  poly(ring(r.x + .02, r.y - .015, .15, 0, 24), '#00000045');
+  const pit = r.pit || 0, rol = r.rol || 0;
+  const TW = (l, w, z) => [r.x + c*l - s*w, r.y + s*l + c*w, z];
+  const T = (l, w, z) => [r.x + c*l - s*w, r.y + s*l + c*w, Math.max(.001, z + pit*l + rol*w)];
+  for (const [e, a] of [[.03, '#00000022'], [.015, '#0000002e'], [0, '#00000038']])
+    poly([[HL+e,HW+e],[HL+e,-HW-e],[-HL-e,-HW-e],[-HL-e,HW+e]].map(([l, w]) => { const p = TW(l, w, 0); return [p[0] + .02, p[1] - .015, 0]; }), a);
   poly(ring(r.x, r.y, .158, .001, 40), null, r.team ? '#ff6b6b' : '#4dabf7', owner[r.slot] !== null ? 3.5 : 1.5);
   const col = r.team ? [224,49,49] : [29,99,237], dark = col.map(v => v*.72);
   const prism = (faces, base, z0, z1, rgb, layers) => {
@@ -653,14 +779,14 @@ function drawRobot(r) {
   [[.052,.075,0],[.052,-.075,1],[-.052,.075,2],[-.052,-.075,3]].forEach(([l, w, i]) => {
     const f = [], n = 14, R = .033, hw = .013;
     for (let k = 0; k < n; k++) {
-      const p = (t, ww) => T(l + Math.cos(t)*R, ww, R + Math.sin(t)*R);
+      const p = (t, ww) => TW(l + Math.cos(t)*R, ww, R + Math.sin(t)*R);
       const t0 = k/n*6.2832, t1 = (k+1)/n*6.2832;
       const lit = Math.floor((k + r.spin[i]*n/6.2832) % 3 + 3) % 3 === 0;
       const pts = [p(t0,w-hw), p(t1,w-hw), p(t1,w+hw), p(t0,w+hw)];
       f.push({pts, d:P(...pts[0])[2], fill: lit ? '#4b535f' : '#181c23'});
     }
     f.sort((a, b) => b.d - a.d);
-    groups.push({d:P(...T(l, w, R))[2], f, wheel:true});
+    groups.push({d:P(...TW(l, w, R))[2], f, wheel:true});
   });
   groups.sort((a, b) => b.d - a.d).forEach(G => {
     if (G.wheel) G.f.forEach(q => poly(q.pts, q.fill, '#00000055', .7)); else paint(G.f);
@@ -688,10 +814,11 @@ const dimples = Array.from({length:110}, (_, i) => {
 });
 function drawBall() {
   if (Math.abs(ball.x) > FL) return;
-  poly(ring(ball.x + .012, ball.y - .009, BR*1.15, 0, 18), '#00000055');
-  const p = P(ball.x, ball.y, BR), R = cam.f*BR/p[2], v = Math.hypot(ball.vx, ball.vy);
+  const bz = ball.z || 0;
+  poly(ring(ball.x + .012 + bz*.35, ball.y - .009 - bz*.25, BR*(1.15 + bz*9), 0, 18), 'rgba(0,0,0,' + (.34/(1 + bz*25)) + ')');
+  const p = P(ball.x, ball.y, BR + bz), R = cam.f*BR/p[2], v = Math.hypot(ball.vx, ball.vy);
   if (v > 1.2) for (let k = 1; k < 7; k++) {
-    const q = P(ball.x - ball.vx*k*.009, ball.y - ball.vy*k*.009, BR);
+    const q = P(ball.x - ball.vx*k*.009, ball.y - ball.vy*k*.009, BR + bz);
     g.beginPath(); g.arc(q[0], q[1], R*(1 - k*.1), 0, 7); g.fillStyle = 'rgba(255,255,255,' + (.2 - k*.028) + ')'; g.fill();
   }
   const gr = g.createRadialGradient(p[0] - R*.35, p[1] - R*.4, R*.05, p[0], p[1], R);
@@ -726,18 +853,20 @@ function draw(dt) {
   const bg = g.createRadialGradient(VW/2, VH/2, 50, VW/2, VH/2, VW*.8);
   bg.addColorStop(0, '#152238'); bg.addColorStop(1, '#05080e');
   g.fillStyle = bg; g.fillRect(0, 0, VW, VH);
-  drawField(); drill()?.draw?.(); drawWalls(false);
+  animate(dt);
+  drawField(); drawMarks(); drill()?.draw?.(); drawWalls(false);
   const items = robots.map(r => ({d:P(r.x, r.y, .04)[2], f:() => drawRobot(r)}));
   if (mode !== 'slalom' && !drill()?.noBall) items.push({d:P(ball.x, ball.y, BR)[2], f:drawBall});
   cones.forEach(cn => items.push({d:P(cn.x, cn.y, .05)[2], f:() => drawCone(cn)}));
   items.sort((a, b) => b.d - a.d).forEach(i => i.f());
   drawWalls(true);
+  drawFlashes();
   drawMe();
   parts = parts.filter(p => (p.t -= dt) > 0);
   for (const p of parts) {
     p.vz -= 3*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.z = Math.max(0, p.z + p.vz*dt);
     if (p.z === 0) { p.vx *= .9; p.vy *= .9; }
-    const q = P(p.x, p.y, p.z); g.fillStyle = p.c; g.globalAlpha = Math.min(1, p.t); g.fillRect(q[0], q[1], 6, 6);
+    const q = P(p.x, p.y, p.z); g.fillStyle = p.c; g.globalAlpha = Math.min(1, p.t); g.fillRect(q[0], q[1], p.sz || 6, p.sz || 6);
   }
   g.globalAlpha = 1;
 }
@@ -938,7 +1067,7 @@ function sendSnap(now) {
   const k = v => Math.round(v*1000)/1000;
   net({t:'snap', m:mode, F:[FL, FW], p:phase, pt:k(phaseT), c:k(clock), h:half, s:score, pa:paused, tr, g:goalId,
        r:robots.map(r => [r.slot, r.team, k(r.x), k(r.y), k(r.a), k(r.vx), k(r.vy), k(r.w), owner[r.slot] !== null && !r.npc ? 1 : 0, r.npc ? 1 : 0]),
-       b:[k(ball.x), k(ball.y), k(ball.vx), k(ball.vy)], cn:cones.map(c => [k(c.x), k(c.y), c.done ? 1 : 0])}, 'view');
+       b:[k(ball.x), k(ball.y), k(ball.vx), k(ball.vy), k(ball.z)], e:events.map(x => x.slice(0, 5)), cn:cones.map(c => [k(c.x), k(c.y), c.done ? 1 : 0])}, 'view');
 }
 function broadcast() {
   const h = hud();
@@ -979,9 +1108,11 @@ function step(now) {
   return total;
 }
 function loop() {
+  requestAnimationFrame(loop);     // bitta kadrda xato chiqsa ham o'yin qotib qolmasin
   const now = lastFrame = performance.now();
-  draw(Math.min(.033, step(now))); hud();
-  requestAnimationFrame(loop);
+  const dt = Math.min(.033, step(now));
+  if (!Number.isFinite(ball.x + ball.y + ball.z)) resetBall();
+  draw(dt); hud();
 }
 if (VIEW) viewMode(); else requestAnimationFrame(loop);
 // Oyna orqada yoki kichraytirilgan bo'lsa brauzer kadrlarni to'xtatadi.
@@ -989,7 +1120,7 @@ if (VIEW) viewMode(); else requestAnimationFrame(loop);
 const tick = VIEW ? {} : new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 30)'], {type:'text/javascript'})));
 tick.onmessage = () => { const now = performance.now(); if (now - lastFrame > 120) step(now); };
 function viewMode() {
-  let snap = null, at = 0, seenGoal = null, prev = performance.now();
+  let snap = null, at = 0, seenGoal = null, seenEv = null, prev = performance.now();
   sound = false;
   function open() {
     const v = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=view&room=' + VIEW);
@@ -1015,6 +1146,9 @@ function viewMode() {
         for (let i = 0; i < 70; i++) parts.push({x:m.b[0], y:m.b[1], z:.05, vx:(Math.random()-.5)*1.6, vy:(Math.random()-.5)*1.6, vz:.6+Math.random()*1.5, t:1.2+Math.random(), c:['#ffd43b','#ff6b6b','#69db7c','#4dabf7','#da77f2'][i % 5]});
       }
       seenGoal = m.g;
+      const ev = m.e || [], top = ev.length ? ev[ev.length - 1][0] : 0;
+      if (seenEv !== null) for (const [id, kind, x, y, q] of ev) if (id > seenEv) showFx(kind, x, y, q);
+      seenEv = Math.max(seenEv || 0, top);
     };
   }
   open();
@@ -1032,7 +1166,7 @@ function viewMode() {
       const b = snap.b, ox = ball.x, oy = ball.y, tx = b[0] + b[2]*lead, ty = b[1] + b[3]*lead;
       if (Math.hypot(tx - ox, ty - oy) > .5) { ball.x = tx; ball.y = ty; }
       else { ball.x += (tx - ox)*k; ball.y += (ty - oy)*k; roll(ball.x - ox, ball.y - oy); }
-      ball.vx = b[2]; ball.vy = b[3];
+      ball.vx = b[2]; ball.vy = b[3]; ball.z += ((b[4] || 0) - ball.z)*(1 - Math.exp(-dt/.03));
       draw(dt); hud();
     } else $('time').textContent = "O'yin kutilyapti…";
     requestAnimationFrame(frame);

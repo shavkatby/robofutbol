@@ -134,10 +134,20 @@ function connect() {
     if (m.t === 'noroom' || m.t === 'full') { why = m.t; return; }
     if (m.t === 'id') { myId = m.id; return; }
     if (m.t === 'rtc') return onRtc(m.from, m.d);
+    if (m.t === 'hit') return bump(m.k, m.b);
     if (m.t === 'state') $('codeForm').style.display = 'none';
     if (m.t === 'you') { slot = m.slot; show(); }
     if (m.t === 'state') { state = m; render(); }
   };
+}
+// robot urilganda: telefon titraydi (Android) va pult bir silkinadi (hamma telefonda)
+function bump(k, ball) {
+  if (slot < 0 || document.hidden) return;
+  k = Math.min(1, Math.max(0, +k || 0));
+  if (navigator.vibrate) navigator.vibrate(ball ? Math.round(20 + 40*k) : k > .65 ? [Math.round(90 + 130*k), 40, 70] : Math.round(50 + 140*k));
+  const d = 3 + 10*k;
+  for (const el of document.querySelectorAll('.zone')) if (el.animate) el.animate(
+    [{translate: '0 0'}, {translate: d + 'px ' + -d/2 + 'px'}, {translate: -d*.7 + 'px ' + d/2 + 'px'}, {translate: d*.35 + 'px 0'}, {translate: '0 0'}], {duration: 180 + 160*k});
 }
 const out = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
