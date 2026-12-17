@@ -65,6 +65,7 @@ server.on('upgrade', (req, sock) => {
     if (room.players.size >= MAX_PLAYERS) return bye(sock, { t: 'full' });
     id = nextId++;
     room.players.set(id, sock);
+    send(sock, { t: 'id', id });
     send(room.host, { t: 'join', id });
   }
 
@@ -90,9 +91,13 @@ server.on('upgrade', (req, sock) => {
       sock.alive = Date.now();
       if (isHost) {
         if (room.host !== sock) return;
+        if (m.msg && m.msg.t === 'state') room.voice = !!m.msg.voice;
         if (m.to) send(room.players.get(m.to), m.msg);
         else for (const p of room.players.values()) send(p, m.msg);
-      } else if (['hello', 'take', 'in', 'ping'].includes(m.t)) {
+      } else if (m.t === 'rtc') {
+        // ovozli suhbat: telefonlar bir-birini topadi, faqat shu xonada va o'qituvchi yoqqan bo'lsa
+        if (room.voice && room.host) send(room.players.get(m.to), { t: 'rtc', from: id, d: m.d });
+      } else if (['hello', 'take', 'in', 'ping', 'talk'].includes(m.t)) {
         send(room.host, { ...m, id });
       }
     }
