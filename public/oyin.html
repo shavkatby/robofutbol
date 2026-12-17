@@ -54,6 +54,7 @@
       <option value="2v2">2 ga 2</option><option value="1v1">1 ga 1</option><option value="free">Erkin</option>
     </select>
     <button id="voice">🎤</button>
+    <button id="music">🎵</button>
   </div>
 </div>
 <div id="qr">
@@ -85,7 +86,37 @@ function layout() {
     : 'left:0;right:0;justify-content:center;' + (slot >= 0 ? 'top:' + (parseInt(f.style.height) - 36) + 'px' : 'bottom:8px');
 }
 addEventListener('resize', layout);
+// musiqa: robot tanlanganda boshlanadi, 3 s dan keyin sekin pasayadi
+const au = new Audio(); let musOn = true, musTimer = 0, musReady = null;
+try { musOn = localStorage.getItem('robofutbolMusiqaYoq') !== '0'; } catch (e) {}
+function loadMusic() {
+  musReady = musReady || fetch('/musiqa.mp3').then(r => { if (!r.ok) throw 0; return r.blob(); })
+    .then(b => { au.src = URL.createObjectURL(b); }).catch(() => { musReady = null; });
+  return musReady;
+}
+function musStop() { clearInterval(musTimer); musTimer = 0; au.pause(); }
+async function musPlay() {
+  if (!musOn) return;
+  await loadMusic();
+  if (!musOn || !au.src) return;
+  musStop(); au.currentTime = 0; au.volume = 1;
+  const t0 = performance.now();
+  au.play().catch(() => {});
+  musTimer = setInterval(() => {
+    const k = 1 - (performance.now() - t0 - 3000)/6000;
+    if (k <= 0) return musStop();
+    au.volume = Math.min(1, k*k);
+  }, 50);
+}
+function musLabel() { $('music').textContent = musOn ? '🎵' : '🔇'; $('music').classList.toggle('on', musOn); }
+musLabel();
+$('music').onclick = () => {
+  musOn = !musOn; musLabel();
+  try { localStorage.setItem('robofutbolMusiqaYoq', musOn ? '1' : '0'); } catch (e) {}
+  if (musOn) musPlay(); else musStop();
+};
 function openPult() {
+  loadMusic();
   if (!$('pult').src) $('pult').src = '/pult?e=1&r=' + code;
 }
 function enter(asHost) {
@@ -109,6 +140,7 @@ function enter(asHost) {
 }
 addEventListener('message', e => {
   if (e.origin !== location.origin || !e.data || typeof e.data.pultSlot !== 'number') return;
+  if (slot < 0 && e.data.pultSlot >= 0) musPlay();
   slot = e.data.pultSlot;
   $('field').contentWindow.postMessage({mySlot: slot}, location.origin);
   // o'yin birinchi robot tanlanganda boshidan boshlanadi
@@ -146,7 +178,7 @@ $('share').onclick = async () => {
     await navigator.clipboard.writeText(link()); $('share').textContent = '✓ Nusxalandi';
   } catch (e) {}
 };
-$('mode').onchange = e => { $('field').contentWindow.eval('start')(e.target.value); e.target.blur(); };
+$('mode').onchange = e => { musPlay(); $('field').contentWindow.eval('start')(e.target.value); e.target.blur(); };
 $('voice').onclick = () => {
   const fw = $('field').contentWindow;
   fw.document.getElementById('voiceBtn').click();

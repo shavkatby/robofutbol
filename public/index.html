@@ -81,6 +81,7 @@
   <div id="slots"></div>
   <button id="qrBtn" style="margin-top:10px;width:100%;text-align:center;background:#f59f00;color:#111;font-weight:700">▦ QR kodlarni ko'rsatish</button>
   <button id="qrBtn2" style="margin-top:8px;width:100%;text-align:center;font-weight:700">📱 Telefonda maydon bilan o'ynash (QR)</button>
+  <button id="musBtn" style="margin-top:8px;width:100%;text-align:center;font-weight:700"></button>
   <button id="voiceBtn" style="margin-top:8px;width:100%;text-align:center;font-weight:700">🎤 Ovozli suhbat: o'chiq</button>
 </div>
 <div id="qr">
@@ -1043,7 +1044,16 @@ function viewMode() {
 /* ---------- o'yin boshidagi musiqa ---------- */
 (() => {
   const HOLD = 3, FADE = 6;          // kamida 3 s baland, keyin 6 s ichida sekin o'chadi
-  const au = new Audio(); let has = false, t0 = 0, fadeFrom = 0, timer = 0;
+  if (VIEW || PHOST) return;         // telefondagi musiqani /oyin sahifasi chaladi
+  const au = new Audio(); let has = false, t0 = 0, fadeFrom = 0, timer = 0, on = true;
+  try { on = localStorage.getItem('robofutbolMusiqaYoq') !== '0'; } catch (e) {}
+  const mus = $('musBtn'), musLabel = () => { mus.textContent = on ? '🎵 Musiqa: yoqiq' : "🎵 Musiqa: o'chiq"; };
+  musLabel();
+  mus.onclick = () => {
+    mus.blur(); on = !on; musLabel();
+    try { localStorage.setItem('robofutbolMusiqaYoq', on ? '1' : '0'); } catch (e) {}
+    if (on) play(); else stop();
+  };
   const btn = document.createElement('button');
   const label = () => { btn.textContent = has ? "🎵 Musiqa: tanlangan (almashtirish)" : "🎵 Musiqa tanlash"; };
   $('snd').after(btn); label();
@@ -1068,11 +1078,11 @@ function viewMode() {
   };
   function stop() { clearInterval(timer); timer = 0; au.pause(); }
   function play() {
-    if (!has || !sound) return;
+    if (!has || !on) return;
     stop(); au.currentTime = 0; au.volume = 1; t0 = performance.now(); fadeFrom = 0;
     au.play().catch(() => {});
     timer = setInterval(() => {
-      if (!sound) return stop();
+      if (!on) return stop();
       const now = performance.now();
       if (!fadeFrom && phase !== 'count' && now - t0 > HOLD*1000) fadeFrom = now;
       if (fadeFrom) {
@@ -1082,7 +1092,14 @@ function viewMode() {
       }
     }, 50);
   }
-  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', play));
+  const startGame = start;
+  start = function (m) { startGame(m); play(); };      // har safar o'yin boshlanganda
+  // brauzer birinchi bosishgacha ovoz chiqarmaydi
+  const first = e => {
+    removeEventListener('pointerdown', first);
+    if (!timer && !e.target.closest('#musBtn') && (phase === 'count' || phase === 'play')) play();
+  };
+  addEventListener('pointerdown', first);
   window.__musiqa = au;
 })();
 </script>
