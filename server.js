@@ -10,6 +10,13 @@ const PAGES = { '/': 'index.html', '/pult': 'pult.html', '/oyin': 'oyin.html' };
 const MAX_ROOMS = 500, MAX_PLAYERS = 12, MAX_VIEWERS = 16;
 
 const server = http.createServer((req, res) => {
+  if (req.url === '/musiqa.mp3') {
+    return fs.readFile(path.join(__dirname, 'public', 'musiqa.mp3'), (err, data) => {
+      if (err) { res.writeHead(404); return res.end('404'); }
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=86400' });
+      res.end(data);
+    });
+  }
   const file = PAGES[req.url.split('?')[0]];
   if (!file) { res.writeHead(404); return res.end('404'); }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
