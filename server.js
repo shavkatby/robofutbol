@@ -6,8 +6,8 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PORT = process.env.PORT || 8123;
-const PAGES = { '/': 'index.html', '/pult': 'pult.html' };
-const MAX_ROOMS = 500, MAX_PLAYERS = 12;
+const PAGES = { '/': 'index.html', '/pult': 'pult.html', '/oyin': 'oyin.html' };
+const MAX_ROOMS = 500, MAX_PLAYERS = 12, MAX_VIEWERS = 16;
 
 const server = http.createServer((req, res) => {
   const file = PAGES[req.url.split('?')[0]];
@@ -43,6 +43,7 @@ server.on('upgrade', (req, sock) => {
   if (!wsKey || url.pathname !== '/ws' || !/^\d{4}$/.test(code)) return sock.destroy();
   const isHost = url.searchParams.get('role') === 'host';
   const key = url.searchParams.get('key') || '';
+  const isView = url.searchParams.get('role') === 'view';   // telefonda maydonni ko'ruvchi
 
   const accept = crypto.createHash('sha1').update(wsKey + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
@@ -55,11 +56,17 @@ server.on('upgrade', (req, sock) => {
     if (room && room.key !== key) return bye(sock, { t: 'taken' });   // kod boshqa sinfniki
     if (!room) {
       if (rooms.size >= MAX_ROOMS) return sock.destroy();
-      rooms.set(code, room = { key, host: null, players: new Map(), seen: Date.now() });
+      rooms.set(code, room = { key, host: null, players: new Map(), viewers: new Set(), seen: Date.now() });
     }
     if (room.host) bye(room.host, { t: 'replaced' });
     room.host = sock;
     for (const pid of room.players.keys()) send(sock, { t: 'join', id: pid });
+    send(sock, { t: 'viewers', n: room.viewers.size });
+  } else if (isView) {
+    if (!room) return bye(sock, { t: 'noroom' });
+    if (room.viewers.size >= MAX_VIEWERS) return bye(sock, { t: 'full' });
+    room.viewers.add(sock);
+    send(room.host, { t: 'viewers', n: room.viewers.size });
   } else {
     if (!room) return bye(sock, { t: 'noroom' });
     if (room.players.size >= MAX_PLAYERS) return bye(sock, { t: 'full' });
@@ -92,8 +99,11 @@ server.on('upgrade', (req, sock) => {
       if (isHost) {
         if (room.host !== sock) return;
         if (m.msg && m.msg.t === 'state') room.voice = !!m.msg.voice;
-        if (m.to) send(room.players.get(m.to), m.msg);
+        if (m.to === 'view') { for (const v of room.viewers) send(v, m.msg); }
+        else if (m.to) send(room.players.get(m.to), m.msg);
         else for (const p of room.players.values()) send(p, m.msg);
+      } else if (isView) {
+        continue;
       } else if (m.t === 'rtc') {
         // ovozli suhbat: telefonlar bir-birini topadi, faqat shu xonada va o'qituvchi yoqqan bo'lsa
         if (room.voice && room.host) send(room.players.get(m.to), { t: 'rtc', from: id, d: m.d });
@@ -104,6 +114,7 @@ server.on('upgrade', (req, sock) => {
   });
   sock.on('close', () => {
     if (isHost) { if (room.host === sock) { room.host = null; room.seen = Date.now(); } }
+    else if (isView) { room.viewers.delete(sock); send(room.host, { t: 'viewers', n: room.viewers.size }); }
     else { room.players.delete(id); send(room.host, { t: 'leave', id }); }
   });
 });
@@ -112,10 +123,10 @@ setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
     // telefon o'chib qolsa, o'rni bo'shasin
-    for (const p of room.players.values()) if (now - p.alive > 10000) p.destroy();
+    for (const p of [...room.players.values(), ...room.viewers]) if (now - p.alive > 10000) p.destroy();
     // katta ekran 2 daqiqa qaytmasa, xona yopiladi
     if (!room.host && now - room.seen > 120000) {
-      for (const p of room.players.values()) p.destroy();
+      for (const p of [...room.players.values(), ...room.viewers]) p.destroy();
       rooms.delete(code);
     }
   }
